@@ -535,7 +535,8 @@ function passou(hora) {
   return hora <= agora;
 }
 const toMin = (x) => { const [h, m] = x.split(':').map(Number); return h * 60 + m; };
-const preco = (q, dur) => Math.round(q * (dur / 60) * st.cfg.valorHora * 100) / 100;
+const valorHoraDia = () => { let v = st.cfg.valorHora; for (const r of (st.cfg.reajustes || [])) if (st.data && st.data >= r.desde) v = r.valorHora; return v; };
+const preco = (q, dur) => Math.round(q * (dur / 60) * valorHoraDia() * 100) / 100;
 // mesmas regras do servidor: cabe no horário de funcionamento e começa pelo menos 15 min depois de agora
 function podeComecar(hora) {
   if (toMin(hora) + st.dur > toMin(st.cfg.fecha)) return false;

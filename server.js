@@ -169,7 +169,7 @@ async function criarReservaSite(body, ip) {
       if (![1, 2].includes(quadras) || quadras > c.totalQuadras) throw Object.assign(new Error('Número de quadras inválido.'), { status: 400 });
       const livres = L.horariosQuadra(c, data, dur, quadras, doDia, agora);
       if (!livres.includes(body.inicio)) throw Object.assign(new Error('Esse horário acabou de ser ocupado. Escolha outro.'), { status: 409 });
-      r = { ...r, inicio: body.inicio, fim: L.toHHMM(L.toMin(body.inicio) + dur), quadras, valor: L.precoQuadra(c, quadras, dur) };
+      r = { ...r, inicio: body.inicio, fim: L.toHHMM(L.toMin(body.inicio) + dur), quadras, valor: L.precoQuadra(c, quadras, dur, data) };
       const ocDia = L.ocupacaoDoDia(c, data, doDia, agora);
       let qs = L.escolherQuadras(c, ocDia, L.toMin(r.inicio), L.toMin(r.fim), quadras);
       // o cliente escolheu uma quadra específica: reserva exatamente ela (ou avisa que foi ocupada)
@@ -268,7 +268,7 @@ async function criarReservaAdmin(b) {
   };
   if (tipo === 'quadra' && (!r.inicio || !r.fim)) throw Object.assign(new Error('Informe início e fim.'), { status: 400 });
   if (tipo === 'evento' && r.semValor) r.valor = L.precoEvento(c, r.data, r.espaco || 'arena') || 0;
-  if (tipo === 'quadra' && r.semValor) r.valor = L.precoQuadra(c, r.quadras, L.toMin(r.fim) - L.toMin(r.inicio));
+  if (tipo === 'quadra' && r.semValor) r.valor = L.precoQuadra(c, r.quadras, L.toMin(r.fim) - L.toMin(r.inicio), r.data);
   const expira = r.status === 'pendente' ? '9999-12-31T00:00:00.000Z' : null; // pendente do painel = "a receber", segura a data
   // quadra: escolhida no painel (1, 2 ou 1,2) ou automática (Quadra 1 sempre que der)
   r.quadras_num = null;
@@ -326,7 +326,7 @@ async function rotear(req, res) {
   if (M === 'GET' && p === '/api/config') {
     const c = await cfg();
     return send(res, 200, {
-      valorHora: c.valorHora, totalQuadras: c.totalQuadras, duracoes: c.duracoes, abre: c.abre, fecha: c.fecha,
+      valorHora: c.valorHora, reajustes: c.reajustes || [], totalQuadras: c.totalQuadras, duracoes: c.duracoes, abre: c.abre, fecha: c.fecha,
       holdMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin, sinalEventoPct: c.sinalEventoPct, diasAntecedencia: c.diasAntecedencia, hoje: L.agoraLocal().data,
       modoTeste: mp.modoTeste(),
       modo: mp.modo(),
@@ -351,7 +351,7 @@ async function rotear(req, res) {
     return send(res, 200, {
       data: q.data,
       fimDeSemana: L.ehFimDeSemanaOuFeriado(c, q.data),
-      quadra: { dur, quadras, valor: L.precoQuadra(c, quadras, dur), horarios: L.horariosQuadra(c, q.data, dur, quadras, rs, agora) },
+      quadra: { dur, quadras, valorHora: L.valorHoraEm(c, q.data), valor: L.precoQuadra(c, quadras, dur, q.data), horarios: L.horariosQuadra(c, q.data, dur, quadras, rs, agora) },
       grade: L.gradeDoDia(c, L.ocupacaoDoDia(c, q.data, rs, agora)),
       totalQuadras: c.totalQuadras,
       eventos: ['arena', 'quiosque'].map((esp) => {
@@ -523,7 +523,7 @@ async function rotear(req, res) {
     if (M === 'GET' && p === '/admin/api/config') return send(res, 200, c);
     if (M === 'PUT' && p === '/admin/api/config') {
       const b = await lerJSON(req);
-      const permitido = ['valorHora', 'abre', 'fecha', 'holdMin', 'salarioMinimo', 'precos', 'sinalEventoPct', 'feriados', 'fixos', 'diasAntecedencia', 'duracoes'];
+      const permitido = ['valorHora', 'reajustes', 'abre', 'fecha', 'holdMin', 'salarioMinimo', 'precos', 'sinalEventoPct', 'feriados', 'fixos', 'diasAntecedencia', 'duracoes'];
       const novo = { ...c };
       for (const k of permitido) if (k in b) novo[k] = b[k];
       await salvarCfg(novo);

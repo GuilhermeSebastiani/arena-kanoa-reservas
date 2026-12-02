@@ -1,7 +1,8 @@
 // Regras da Arena: preços, horários, fixos e disponibilidade.
 
 const DEFAULTS = {
-  valorHora: 50,            // por quadra
+  valorHora: 50,            // por quadra (preço avulso)
+  reajustes: [{ desde: '2027-01-01', valorHora: 55 }], // a partir dessa data, hora avulsa passa a este valor
   totalQuadras: 2,
   abre: '07:00',
   fecha: '23:00',
@@ -67,8 +68,17 @@ function precoEvento(cfg, data, espaco) {
   return Number(v);
 }
 
-function precoQuadra(cfg, quadras, durMin) {
-  return round2(quadras * (durMin / 60) * cfg.valorHora);
+// valor da hora avulsa na data da reserva (considera reajustes programados)
+function valorHoraEm(cfg, data) {
+  let v = Number(cfg.valorHora) || 50;
+  for (const r of [...(cfg.reajustes || [])].sort((a, b) => a.desde.localeCompare(b.desde))) {
+    if (data && data >= r.desde) v = Number(r.valorHora) || v;
+  }
+  return v;
+}
+
+function precoQuadra(cfg, quadras, durMin, data) {
+  return round2(quadras * (durMin / 60) * valorHoraEm(cfg, data));
 }
 
 const ativa = (r, agoraISO) =>
@@ -219,6 +229,6 @@ function resumoMes(cfg, ano, mes, reservas, agoraISO) {
 
 module.exports = {
   DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
-  precoEvento, precoQuadra, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
+  precoEvento, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
   horariosQuadra, eventoDisponivel, resumoMes,
 };
