@@ -113,14 +113,15 @@ h2{font:800 15px/1.2 var(--display);text-transform:uppercase;letter-spacing:.06e
 .mapa-top{display:flex;align-items:center;gap:12px;padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top))}
 .mapa-top b{font:800 18px var(--display);text-transform:uppercase}
 .mapa-top span{color:#cbbfae;font-size:14px}
-.mapa-rolo{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.mapa-rolo{margin:auto 0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .mapa-rolo::-webkit-scrollbar{display:none}
-.mapa-foto{position:relative;margin:0 auto;width:100%;min-width:760px;max-width:1100px}
+.mapa-foto{position:relative;margin:0 auto 16px;width:min(100%,calc((100dvh - 92px)*.75));border-radius:12px;overflow:hidden}
 .mapa-dica{display:none;text-align:center;color:#cbbfae;font-size:13px;padding:8px 0 0}
 @media (max-width:760px){.mapa-dica{display:block}}
 .mapa-foto img{display:block;width:100%;height:auto}
-.ponto{position:absolute;transform:translate(-50%,-50%);border:0;background:var(--sun);color:#fff;font:800 12px var(--body);padding:7px 11px 7px 9px;border-radius:999px;box-shadow:0 2px 10px #0008;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:5px}
+.ponto{position:absolute;transform:translate(-50%,-50%);border:0;background:var(--sun);color:#fff;font:800 12px var(--body);padding:6px 11px 6px 9px;border-radius:999px;box-shadow:0 2px 10px #0008;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:5px}
 .ponto::before{content:"";width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 0 0 #fff8;animation:pulsa 1.8s infinite}
+@media (max-width:600px){.ponto{font-size:11px !important}}.ponto{transform:translate(-13px,-50%) !important}.ponto.esq{flex-direction:row-reverse;transform:translate(calc(-100% + 13px),-50%) !important;padding:6px 9px 6px 11px !important}
 @keyframes pulsa{70%{box-shadow:0 0 0 8px #fff0}100%{box-shadow:0 0 0 0 #fff0}}
 .mapa-chips{display:flex;flex-wrap:wrap;gap:8px;padding:14px 16px calc(18px + env(safe-area-inset-bottom));max-width:1100px;margin:0 auto;width:100%}
 .mapa-chips p{width:100%;margin:0 0 2px;color:#cbbfae;font-size:14px}
@@ -469,9 +470,8 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
   </section>
 </main>
 <div class="mapa" id="mapa" hidden role="dialog" aria-modal="true" aria-labelledby="mapa-nome">
-  <div class="mapa-top"><div><b id="mapa-nome">Arena Completa</b><br><span>Toque num lugar para ver as fotos</span></div><button class="gal-x" id="mapa-x" aria-label="Fechar">×</button></div>
-  <div class="mapa-rolo" id="mapa-rolo"><div class="mapa-foto"><img src="/img/fundo/arena.jpg" alt="Vista aérea da Arena Kanoa" width="1600" height="900"><div id="mapa-pontos"></div></div></div>
-  <div class="mapa-dica">← deslize a foto para ver tudo →</div>
+  <div class="mapa-top"><div><b id="mapa-nome">Arena Completa</b><br><span>Toque num lugar para ver as fotos e vídeos</span></div><button class="gal-x" id="mapa-x" aria-label="Fechar">×</button></div>
+  <div class="mapa-rolo" id="mapa-rolo"><div class="mapa-foto"><img src="/img/mapa.jpg" alt="Vista aérea da Arena Kanoa, de cima" width="960" height="1280"><div id="mapa-pontos"></div></div></div>
   <div class="mapa-chips" id="mapa-chips"></div>
 </div>
 <div class="gal" id="gal" hidden role="dialog" aria-modal="true" aria-labelledby="gal-nome">
@@ -791,9 +791,9 @@ function abrirGal(pasta) {
   const fs = Array.from({ length: n }, (_, i) => String(i + 1).padStart(2, '0'));
   $('#gal-nome').textContent = nome;
   const leg = LEGENDAS[pasta] || [];
-  const vid = VIDEOS[pasta] ? `<figure><video src="/img/galeria/${pasta}/tour.mp4" poster="/img/galeria/${pasta}/tour.jpg" controls playsinline muted loop preload="metadata"></video><figcaption>Tour em vídeo</figcaption></figure>` : '';
+  const vid = VIDEOS[pasta] ? `<figure><video src="/img/galeria/${pasta}/tour.mp4?v=3" poster="/img/galeria/${pasta}/tour.jpg?v=3" controls playsinline muted loop preload="metadata"></video><figcaption>Tour em vídeo</figcaption></figure>` : '';
   if (VIDEOS[pasta]) galN = n + 1;
-  $('#gal-trilho').innerHTML = fs.map((f, i) => { const l = leg[i] || ''; return `<figure><img src="/img/galeria/${pasta}/${f}.jpg" alt="${l || nome + ', foto ' + (i + 1)}" ${i > 1 ? 'loading="lazy"' : ''}>${l ? `<figcaption class="${l.startsWith('Fem') ? 'fem' : l.startsWith('Masc') ? 'masc' : ''}">${l}</figcaption>` : ''}</figure>`; }).join('') + vid;
+  $('#gal-trilho').innerHTML = fs.map((f, i) => { const l = leg[i] || ''; return `<figure><img src="/img/galeria/${pasta}/${f}.jpg?v=3" alt="${l || nome + ', foto ' + (i + 1)}" ${i > 1 ? 'loading="lazy"' : ''}>${l ? `<figcaption class="${l.startsWith('Fem') ? 'fem' : l.startsWith('Masc') ? 'masc' : ''}">${l}</figcaption>` : ''}</figure>`; }).join('') + vid;
   $('#gal-pontos').innerHTML = galN > 1 ? '<i></i>'.repeat(galN) : '';
   $('#gal-ant').hidden = $('#gal-prox').hidden = galN < 2;
   $('#gal-volta').hidden = $('#mapa').hidden;
@@ -814,13 +814,16 @@ document.addEventListener('keydown', (e) => { if ($('#gal').hidden) return; if (
 
 // ---- mapa da Arena Completa: foto aérea do drone com os lugares para tocar
 const PONTOS = [
-  { g: 'quadras', t: 'Quadras de areia', x: 55, y: 36 }, { g: 'barracao', t: 'Barracão', x: 11, y: 28 },
-  { g: 'quiosque', t: 'Quiosque', x: 75, y: 46 }, { g: 'gramado', t: 'Gramado', x: 46, y: 74 }, { g: 'gramado', t: 'Estacionamento', x: 12, y: 70 },
+  { g: 'campo', t: 'Campo suíço', x: 57, y: 19 }, { g: 'parquinho', t: 'Parquinho', x: 60, y: 33 },
+  { g: 'barracao', t: 'Barracão', x: 35, y: 45 }, { g: 'banheiros', t: 'Banheiros', x: 25, y: 41.5, e: 1 },
+  { g: 'despensa', t: 'Despensa', x: 25, y: 47, e: 1 }, { g: 'cozinha', t: 'Área gourmet', x: 25, y: 52.5, e: 1 },
+  { g: 'quadras', t: 'Quadras de areia', x: 61, y: 46 }, { g: 'quiosque', t: 'Quiosque', x: 75, y: 62, e: 1 },
+  { g: 'gramado', t: 'Estacionamento', x: 33, y: 84 }, { g: 'gramado', t: 'Gramado', x: 70, y: 83 },
 ];
-const OUTROS = [['cozinha', 'Área gourmet'], ['banheiros', 'Banheiros'], ['campo', 'Campo de futebol'], ['parquinho', 'Parquinho'], ['despensa', 'Despensa']];
+const OUTROS = [];
 function abrirMapa() {
-  $('#mapa-pontos').innerHTML = PONTOS.map((p) => `<button type="button" class="ponto" style="left:${p.x}%;top:${p.y}%" data-g="${p.g}">${p.t}</button>`).join('');
-  $('#mapa-chips').innerHTML = '<p>Outros lugares:</p>' + OUTROS.map(([g, t]) => `<button type="button" ${g ? `data-g="${g}"` : 'disabled'}>${t}</button>`).join('');
+  $('#mapa-pontos').innerHTML = PONTOS.map((p) => `<button type="button" class="ponto${p.e ? ' esq' : ''}" style="left:${p.x}%;top:${p.y}%" data-g="${p.g}">${p.t}</button>`).join('');
+  $('#mapa-chips').hidden = !OUTROS.length; $('#mapa-chips').innerHTML = '<p>Outros lugares:</p>' + OUTROS.map(([g, t]) => `<button type="button" ${g ? `data-g="${g}"` : 'disabled'}>${t}</button>`).join('');
   document.querySelectorAll('#mapa [data-g]').forEach((b) => b.onclick = () => abrirGal(b.dataset.g));
   $('#mapa').hidden = false; document.body.classList.add('travado'); $('#mapa-x').focus();
   const r = $('#mapa-rolo'); r.scrollLeft = (r.scrollWidth - r.clientWidth) / 2;
