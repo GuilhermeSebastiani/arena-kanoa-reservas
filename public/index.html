@@ -202,7 +202,8 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:30px 16px}
 .gal-trilho{flex:1;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior:contain}
 .gal-trilho::-webkit-scrollbar{display:none}
 .gal-trilho figure{flex:0 0 100%;margin:0;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;padding:0 8px}
-.gal-trilho img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px}
+.gal-trilho figure{position:relative}.gal-trilho figcaption{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(20,14,8,.78);color:#fff;font:700 15px/1.2 system-ui,sans-serif;padding:9px 16px;border-radius:999px;white-space:nowrap;letter-spacing:.01em}.gal-trilho figcaption[class=""]{background:rgba(232,100,27,.92)}.gal-trilho figcaption.fem{background:rgba(196,52,110,.9)}.gal-trilho figcaption.masc{background:rgba(30,84,150,.92)}
+.gal-trilho video{max-width:100%;max-height:100%;border-radius:10px;background:#000}.gal-trilho video+figcaption{bottom:auto;top:14px;background:rgba(232,100,27,.95)}.gal-trilho img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px}
 .gal-seta{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:26px;cursor:pointer}
 .gal-seta.ant{left:14px}.gal-seta.prox{right:14px}
 .gal-seta:disabled{opacity:.2}
@@ -678,8 +679,8 @@ function cabe(hora, c) {
 const cabeTodas = (hora) => st.quadras >= 2 ? [1, 2].every((c) => cabe(hora, c)) : [1, 2].some((c) => cabe(hora, c));
 
 const GALERIAS = {
-  q1: ['Quadra 1', 4], q2: ['Quadra 2', 3], quadras: ['Quadras de areia', 8], quiosque: ['Quiosque', 3], barracao: ['Barracão', 5],
-  cozinha: ['Cozinha', 3], campo: ['Campo de futebol suíço', 2], parquinho: ['Parquinho', 1], banheiros: ['Banheiros', 2], gramado: ['Gramado e estacionamento', 7],
+  q1: ['Quadra 1', 4], q2: ['Quadra 2', 3], quadras: ['Quadras de areia', 8], quiosque: ['Quiosque', 8], barracao: ['Barracão', 5],
+  cozinha: ['Área gourmet', 15], campo: ['Campo de futebol suíço', 2], parquinho: ['Parquinho', 1], banheiros: ['Banheiros', 11], despensa: ['Despensa', 2], gramado: ['Gramado e estacionamento', 13],
 };
 const li = (t) => `<p>${t}</p>`;
 const ESPACOS = {
@@ -780,16 +781,21 @@ function escolherDur(m) {
 // ---- galeria de fotos da quadra (botão de câmera no topo da coluna)
 let galN = 0, galOrigem = null;
 const galAtual = () => Math.round($('#gal-trilho').scrollLeft / $('#gal-trilho').clientWidth);
-function galMarca() { const i = galAtual(); $('#gal-cont').textContent = `${i + 1} de ${galN}`; [...$('#gal-pontos').children].forEach((p, k) => p.className = k === i ? 'on' : ''); $('#gal-ant').disabled = i <= 0; $('#gal-prox').disabled = i >= galN - 1; }
+function galMarca() { const i = galAtual(); [...$('#gal-trilho').querySelectorAll('figure')].forEach((f, k) => { const v = f.querySelector('video'); if (v) { if (k === i) v.play().catch(() => {}); else v.pause(); } }); $('#gal-cont').textContent = `${i + 1} de ${galN}`; [...$('#gal-pontos').children].forEach((p, k) => p.className = k === i ? 'on' : ''); $('#gal-ant').disabled = i <= 0; $('#gal-prox').disabled = i >= galN - 1; }
 const galIr = (i) => $('#gal-trilho').scrollTo({ left: i * $('#gal-trilho').clientWidth, behavior: 'smooth' });
 const abrirGaleria = (c) => abrirGal(`q${c}`);
+const VIDEOS = { cozinha: 1, gramado: 1, quiosque: 1 };
+const LEGENDAS = { quiosque: ['Quiosque e o gramado', 'Quiosque em meio ao verde', 'Coberto com telhado colonial', 'Quiosque com churrasqueira', 'Vista para o barracão', 'Mesa, bancada e churrasqueira', 'Mesa grande de madeira', 'Redário ao lado do quiosque'], gramado: ['Canteiro da canoa na entrada', 'Estacionamento com o quiosque ao fundo', 'Estacionamento amplo e o barracão', 'Estacionamento', 'Estacionamento ao lado do gramado', 'Estacionamento e gramado', 'Caminho de pedras com palmeiras', 'Calçada com jardim', 'Calçada, jardim e varal de luzes', 'Gramado amplo', 'Gramado com vista para o barracão', 'Redário', 'Gramado e redário'], cozinha: ['Área gourmet integrada', 'Bancada com banquetas', 'Churrasqueira e forno a lenha', 'Churrasqueira e bancada', 'Bancada, pia e cervejeira', 'Pia e bancada', 'Ilha com pia e banquetas', 'Pia gourmet', 'Portas de vidro para o gramado', 'Mesa redonda', 'Fogão industrial e armários', 'Geladeira e cervejeira', 'Cozinha completa', 'Entrada da cozinha', 'Varanda da cozinha'], despensa: ['100 cadeiras', '25 mesas'], banheiros: ['Feminino · Pias e fraldário','Feminino · Cabines 1 e 2','Feminino · Cabine 3','Feminino · Cabine 3','Feminino · Chuveiro','Masculino · Pias','Masculino · Cabines','Masculino · Cabine 1','Masculino · Cabine 2','Masculino · Mictórios','Masculino · Chuveiro'] };
 function abrirGal(pasta) {
   const [nome, n] = GALERIAS[pasta]; galN = n; galOrigem = document.activeElement;
   const fs = Array.from({ length: n }, (_, i) => String(i + 1).padStart(2, '0'));
   $('#gal-nome').textContent = nome;
-  $('#gal-trilho').innerHTML = fs.map((f, i) => `<figure><img src="/img/galeria/${pasta}/${f}.jpg" alt="${nome}, foto ${i + 1}" ${i > 1 ? 'loading="lazy"' : ''}></figure>`).join('');
-  $('#gal-pontos').innerHTML = n > 1 ? fs.map(() => '<i></i>').join('') : '';
-  $('#gal-ant').hidden = $('#gal-prox').hidden = n < 2;
+  const leg = LEGENDAS[pasta] || [];
+  const vid = VIDEOS[pasta] ? `<figure><video src="/img/galeria/${pasta}/tour.mp4" poster="/img/galeria/${pasta}/tour.jpg" controls playsinline muted loop preload="metadata"></video><figcaption>Tour em vídeo</figcaption></figure>` : '';
+  if (VIDEOS[pasta]) galN = n + 1;
+  $('#gal-trilho').innerHTML = fs.map((f, i) => { const l = leg[i] || ''; return `<figure><img src="/img/galeria/${pasta}/${f}.jpg" alt="${l || nome + ', foto ' + (i + 1)}" ${i > 1 ? 'loading="lazy"' : ''}>${l ? `<figcaption class="${l.startsWith('Fem') ? 'fem' : l.startsWith('Masc') ? 'masc' : ''}">${l}</figcaption>` : ''}</figure>`; }).join('') + vid;
+  $('#gal-pontos').innerHTML = galN > 1 ? '<i></i>'.repeat(galN) : '';
+  $('#gal-ant').hidden = $('#gal-prox').hidden = galN < 2;
   $('#gal-volta').hidden = $('#mapa').hidden;
   $('#gal').hidden = false; document.body.classList.add('travado'); $('#gal-trilho').scrollLeft = 0; galMarca(); $('#gal-x').focus();
   history.pushState({ gal: 1 }, '');
@@ -811,7 +817,7 @@ const PONTOS = [
   { g: 'quadras', t: 'Quadras de areia', x: 55, y: 36 }, { g: 'barracao', t: 'Barracão', x: 11, y: 28 },
   { g: 'quiosque', t: 'Quiosque', x: 75, y: 46 }, { g: 'gramado', t: 'Gramado', x: 46, y: 74 }, { g: 'gramado', t: 'Estacionamento', x: 12, y: 70 },
 ];
-const OUTROS = [['cozinha', 'Cozinha'], ['banheiros', 'Banheiros'], ['campo', 'Campo de futebol'], ['parquinho', 'Parquinho'], [null, 'Despensa (fotos em breve)']];
+const OUTROS = [['cozinha', 'Área gourmet'], ['banheiros', 'Banheiros'], ['campo', 'Campo de futebol'], ['parquinho', 'Parquinho'], ['despensa', 'Despensa']];
 function abrirMapa() {
   $('#mapa-pontos').innerHTML = PONTOS.map((p) => `<button type="button" class="ponto" style="left:${p.x}%;top:${p.y}%" data-g="${p.g}">${p.t}</button>`).join('');
   $('#mapa-chips').innerHTML = '<p>Outros lugares:</p>' + OUTROS.map(([g, t]) => `<button type="button" ${g ? `data-g="${g}"` : 'disabled'}>${t}</button>`).join('');
