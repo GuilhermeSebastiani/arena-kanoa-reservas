@@ -107,7 +107,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 <div id="tela-login" class="login wrap" hidden>
   <img src="/logo.png" alt="">
   <h2>Painel de reservas</h2>
-  <form id="f-login"><input id="usuario" placeholder="Usuário" autocomplete="username" autocapitalize="none" style="margin-bottom:8px"><input type="password" id="senha" placeholder="Senha" autocomplete="current-password"><button class="btn" style="width:100%">Entrar</button></form>
+  <form id="f-login"><input id="usuario" placeholder="Usuário" autocomplete="username" autocapitalize="none" style="margin-bottom:8px"><input type="password" id="senha" placeholder="Senha" autocomplete="current-password"><input type="password" id="confirma" placeholder="Repita a senha" autocomplete="new-password" hidden style="margin-top:8px"><div id="login-dica" hidden style="font-size:14px;margin-top:8px;color:#9A4A10">É o seu primeiro acesso: a senha que você digitar agora passa a ser a sua senha.</div><button class="btn" style="width:100%">Entrar</button></form>
   <div class="msg err" id="login-erro"></div>
 </div>
 
@@ -242,16 +242,16 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
       <button type="button" class="btn" id="av-add" style="background:#fff;color:inherit;border:1px solid #ccc">+ Adicionar pessoa</button>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn" id="av-salvar">Salvar</button><button class="btn" type="button" id="teste-aviso">Mandar aviso de teste</button></div>
       <div class="msg" id="aviso-msg"></div></div>
-    <div class="card"><h2 style="margin-top:0">Cópia de segurança</h2><p style="margin:0 0 12px">Baixa todas as reservas, usuários e configurações num arquivo. Faça uma vez por semana e guarde no computador ou no Drive.</p><a class="btn" href="/admin/api/backup" download>Baixar backup</a></div>
+    <div class="card so-dono"><h2 style="margin-top:0">Cópia de segurança</h2><p style="margin:0 0 12px">Baixa todas as reservas, usuários e configurações num arquivo. Faça uma vez por semana e guarde no computador ou no Drive.</p><a class="btn" href="/admin/api/backup" download>Baixar backup</a></div>
     <div class="card"><h2 style="margin-top:0">Quem acessa o painel</h2><div id="usu-lista"></div></div>
-    <div class="card">
+    <div class="card so-dono">
       <h2 style="margin-top:0">Novo usuário</h2>
       <form id="f-usu">
         <div class="grid2">
           <div><label>Nome</label><input id="u-nome" placeholder="Jussara"></div>
           <div><label>Usuário (para entrar)</label><input id="u-login" placeholder="jussara" autocapitalize="none"></div>
         </div>
-        <label>Senha inicial (mínimo 8 caracteres)</label><input id="u-senha" type="text" autocomplete="off">
+        <p style="margin:4px 0 12px;font-size:14px;opacity:.8">Não precisa de senha: no primeiro acesso a pessoa entra com o usuário e cria a própria senha.</p>
         <button class="btn">Criar usuário</button><div class="msg" id="u-msg"></div>
       </form>
     </div>
@@ -284,14 +284,19 @@ async function api(url, opts = {}) {
   const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && !url.includes('login')) { mostrarLogin(); throw new Error('login'); }
-  if (!r.ok) throw new Error(j.erro || 'Falha');
+  if (!r.ok) throw Object.assign(new Error(j.erro || 'Falha'), { codigo: j.codigo });
   return j;
 }
 function mostrarLogin() { $('#app').hidden = true; $('#tela-login').hidden = false; $('#usuario').focus(); }
 $('#f-login').onsubmit = async (e) => {
   e.preventDefault();
-  try { await api('/admin/login', { method: 'POST', body: JSON.stringify({ usuario: $('#usuario').value, senha: $('#senha').value }) }); $('#senha').value = ''; abrir(); }
-  catch (er) { $('#login-erro').textContent = er.message; }
+  const body = { usuario: $('#usuario').value, senha: $('#senha').value };
+  if (!$('#confirma').hidden) body.confirma = $('#confirma').value;
+  try { await api('/admin/login', { method: 'POST', body: JSON.stringify(body) }); $('#senha').value = ''; $('#confirma').value = ''; $('#confirma').hidden = true; $('#login-dica').hidden = true; abrir(); }
+  catch (er) {
+    $('#login-erro').textContent = er.message;
+    if (er.codigo === 'primeiro_acesso') { $('#login-dica').hidden = false; $('#confirma').hidden = false; $('#senha').placeholder = 'Crie sua senha (mínimo 8)'; if (body.confirma !== undefined) $('#confirma').value = ''; $('#confirma').focus(); }
+  }
 };
 function avLinha(d){ const el=document.createElement('div'); el.className='av-l'; el.style.cssText='display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-bottom:8px';
   el.innerHTML='<input placeholder="Nome" class="av-n"><input placeholder="WhatsApp com DDD" inputmode="tel" class="av-f"><input placeholder="apikey" inputmode="numeric" class="av-k"><button type="button" aria-label="Remover" style="border:0;background:none;font-size:20px;cursor:pointer">×</button>';
@@ -321,9 +326,10 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   if (b.dataset.aba === 'fixos') carregarFixos();
 });
 
+let souDono = false;
 async function abrir() {
   $('#tela-login').hidden = true;
-  try { const eu = await api('/admin/api/eu'); $('#eu-nome').textContent = eu.nome; $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); $('#app').hidden = false; } catch (e) { if (e.message !== 'login') alert(e.message); }
+  try { const eu = await api('/admin/api/eu'); souDono = !!eu.dono; document.querySelectorAll('.so-dono').forEach((x) => x.hidden = !souDono); $('#eu-nome').textContent = eu.nome; $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); $('#app').hidden = false; } catch (e) { if (e.message !== 'login') alert(e.message); }
 }
 
 // ---------- agenda ----------
@@ -574,7 +580,11 @@ $('#f-fixo').onsubmit = async (e) => {
 // ---------- usuários ----------
 async function carregarUsu() {
   const us = await api('/admin/api/usuarios');
-  $('#usu-lista').innerHTML = us.map((u) => `<div class="item"><div class="hora">${esc(u.login)}</div><div class="info"><b>${esc(u.nome)}</b><small>desde ${new Date(u.criado).toLocaleDateString('pt-BR')}</small></div><div class="acoes"><button class="b dan" data-rm="${u.id}">Remover</button></div></div>`).join('');
+  $('#usu-lista').innerHTML = us.map((u) => `<div class="item"><div class="hora">${esc(u.login)}</div><div class="info"><b>${esc(u.nome)}</b>${u.dono ? ' <span class="tag s-confirmada">administrador</span>' : ''}<small>${u.semSenha ? '<b style="color:#B3261E">aguardando o primeiro acesso</b>' : `desde ${new Date(u.criado).toLocaleDateString('pt-BR')}`}</small></div><div class="acoes">${souDono && !u.dono ? `<button class="b" data-zera="${u.id}" data-nome="${esc(u.nome)}">Zerar senha</button><button class="b dan" data-rm="${u.id}">Remover</button>` : ''}</div></div>`).join('');
+  document.querySelectorAll('[data-zera]').forEach((b) => b.onclick = async () => {
+    if (!confirm(`Zerar a senha de ${b.dataset.nome}? No próximo acesso a pessoa cria uma senha nova.`)) return;
+    try { await api(`/admin/api/usuarios/${b.dataset.zera}/zerar-senha`, { method: 'POST' }); carregarUsu(); alert(`Pronto. Avise ${b.dataset.nome} para entrar com o usuário e criar uma senha nova.`); } catch (e) { alert(e.message); }
+  });
   document.querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => {
     if (!confirm('Remover este acesso?')) return;
     try { await api(`/admin/api/usuarios/${b.dataset.rm}`, { method: 'DELETE' }); carregarUsu(); } catch (e) { alert(e.message); }
@@ -583,8 +593,8 @@ async function carregarUsu() {
 $('#f-usu').onsubmit = async (e) => {
   e.preventDefault();
   try {
-    await api('/admin/api/usuarios', { method: 'POST', body: JSON.stringify({ nome: $('#u-nome').value, login: $('#u-login').value, senha: $('#u-senha').value }) });
-    $('#u-msg').className = 'msg ok'; $('#u-msg').textContent = 'Usuário criado. Passe o usuário e a senha para a pessoa.'; $('#f-usu').reset(); carregarUsu();
+    await api('/admin/api/usuarios', { method: 'POST', body: JSON.stringify({ nome: $('#u-nome').value, login: $('#u-login').value }) });
+    $('#u-msg').className = 'msg ok'; $('#u-msg').textContent = `Usuário criado. Mande para a pessoa: entrar em reservas.arenakanoa.com.br/admin com o usuário "${$('#u-login').value.trim().toLowerCase()}" e criar a própria senha.`; $('#f-usu').reset(); carregarUsu();
   } catch (er) { $('#u-msg').className = 'msg err'; $('#u-msg').textContent = er.message; }
 };
 $('#f-senha').onsubmit = async (e) => {

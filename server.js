@@ -518,12 +518,15 @@ const normLogin = (l) => String(l || '').trim().toLowerCase();
 async function criarUsuario(login, nome, senha) {
   login = normLogin(login);
   if (!/^[a-z0-9._-]{3,30}$/.test(login)) throw Object.assign(new Error('Usuário: 3 a 30 letras/números, sem espaço nem acento.'), { status: 400 });
-  if (String(senha || '').length < 8) throw Object.assign(new Error('A senha precisa ter pelo menos 8 caracteres.'), { status: 400 });
+  if (senha && String(senha).length < 8) throw Object.assign(new Error('A senha precisa ter pelo menos 8 caracteres.'), { status: 400 });
   if (await db.get('SELECT id FROM usuarios WHERE login = $1', [login])) throw Object.assign(new Error('Esse usuário já existe.'), { status: 409 });
   const u = { id: uid(), login, nome: String(nome || login).slice(0, 60) };
-  await db.run('INSERT INTO usuarios (id, login, nome, hash, criado) VALUES ($1,$2,$3,$4,$5)', [u.id, u.login, u.nome, hashSenha(senha), agoraISO()]);
+  await db.run('INSERT INTO usuarios (id, login, nome, hash, criado) VALUES ($1,$2,$3,$4,$5)', [u.id, u.login, u.nome, senha ? hashSenha(senha) : '', agoraISO()]);
   return u;
 }
+// o dono é o primeiro usuário criado (o Guilherme): só ele cria/remove acessos e zera senhas
+async function idDono() { const d = await db.get('SELECT id FROM usuarios ORDER BY criado LIMIT 1'); return d && d.id; }
+const soDono = () => Object.assign(new Error('Só o administrador principal pode fazer isso.'), { status: 403 });
 
 const quemE = (eu) => (eu ? String(eu.nome || eu.login || '').trim() : '') || null;
 const reais = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -729,7 +732,14 @@ async function rotear(req, res) {
     const b = await lerJSON(req);
     if (limitado(`login:${ipDe(req)}`, 10, 900e3)) return erro(res, 429, 'Muitas tentativas. Aguarde 15 minutos.');
     const u = await db.get('SELECT * FROM usuarios WHERE login = $1', [normLogin(b.usuario)]);
-    if (!u || !confereSenha(b.senha || '', u.hash)) return erro(res, 401, 'Usuário ou senha incorretos.');
+    if (u && !u.hash) {
+      // primeiro acesso (ou senha zerada): a senha digitada vira a senha da pessoa, depois de confirmada
+      const nova = String(b.senha || '');
+      if (nova.length < 8) return send(res, 409, { erro: 'Primeiro acesso: crie sua senha com pelo menos 8 caracteres.', codigo: 'primeiro_acesso' });
+      if (b.confirma === undefined) return send(res, 409, { erro: 'Primeiro acesso: digite a senha de novo para confirmar.', codigo: 'primeiro_acesso' });
+      if (b.confirma !== nova) return send(res, 409, { erro: 'As duas senhas não são iguais. Tente de novo.', codigo: 'primeiro_acesso' });
+      await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2 AND hash = $3', [hashSenha(nova), u.id, '']);
+    } else if (!u || !confereSenha(b.senha || '', u.hash)) return erro(res, 401, 'Usuário ou senha incorretos.');
     const seguro = (req.headers['x-forwarded-proto'] || '') === 'https' ? '; Secure' : '';
     return send(res, 200, { ok: true, nome: u.nome }, { 'Set-Cookie': `adm=${encodeURIComponent(cookieSessao(u.id))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 86400}${seguro}` });
   }
@@ -750,17 +760,32 @@ async function rotear(req, res) {
     }
     if (M === 'POST' && p === '/admin/api/renovar-agora') { await exclusivo(verificarRenovacoes); return send(res, 200, await lerRenov()); }
     if (M === 'POST' && p === '/admin/api/teste-aviso') return send(res, 200, await avisos.enviar('✅ Teste de aviso da Arena Kanoa: os avisos de reserva vão chegar aqui no WhatsApp.'));
-    if (M === 'GET' && p === '/admin/api/eu') return send(res, 200, { ...eu, modo: mp.modo() });
+    const souDono = eu.id === await idDono();
+    if (M === 'GET' && p === '/admin/api/eu') return send(res, 200, { ...eu, dono: souDono, modo: mp.modo() });
     if (M === 'GET' && p === '/admin/api/backup') {
+      if (!souDono) throw soDono();
       const dados = { gerado: agoraISO(), reservas: await db.all('SELECT * FROM reservas ORDER BY data, inicio'), usuarios: await db.all('SELECT * FROM usuarios'), config: await db.all('SELECT * FROM config') };
       return send(res, 200, dados, { 'Content-Disposition': `attachment; filename="arena-kanoa-backup-${agoraISO().slice(0, 10)}.json"` });
     }
-    if (M === 'GET' && p === '/admin/api/usuarios') return send(res, 200, await db.all('SELECT id, login, nome, criado FROM usuarios ORDER BY criado'));
+    if (M === 'GET' && p === '/admin/api/usuarios') {
+      const dono = await idDono();
+      const us = await db.all('SELECT id, login, nome, criado, hash FROM usuarios ORDER BY criado');
+      return send(res, 200, us.map((u) => ({ id: u.id, login: u.login, nome: u.nome, criado: u.criado, dono: u.id === dono, semSenha: !u.hash })));
+    }
     if (M === 'POST' && p === '/admin/api/usuarios') {
+      if (!souDono) throw soDono();
       const b = await lerJSON(req);
-      return send(res, 201, await criarUsuario(b.login, b.nome, b.senha));
+      return send(res, 201, await criarUsuario(b.login, b.nome, ''));
+    }
+    m = /^\/admin\/api\/usuarios\/([\w-]{36})\/zerar-senha$/.exec(p);
+    if (M === 'POST' && m) {
+      if (!souDono) throw soDono();
+      if (m[1] === eu.id) return erro(res, 400, 'Para a sua senha, use "Trocar minha senha".');
+      await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2', ['', m[1]]);
+      return send(res, 200, { ok: true });
     }
     m = /^\/admin\/api\/usuarios\/([\w-]{36})$/.exec(p);
+    if (M === 'DELETE' && m && !souDono) throw soDono();
     if (M === 'DELETE' && m) {
       if (m[1] === eu.id) return erro(res, 400, 'Você não pode remover o seu próprio usuário.');
       await db.run('DELETE FROM usuarios WHERE id = $1', [m[1]]);
