@@ -867,6 +867,7 @@ function tocarGrade(hora, c) {
     }
   }
   renderDia();
+  if (st.inicio) checaEsporte(st.dur ? 'tempo' : 'inicio');
 }
 // atalho de cima: se já tem começo, aplica a duração a partir dele; senão, fica guardada para o próximo toque
 function escolherDur(m) {
@@ -1002,19 +1003,21 @@ function modalAv(icone, titulo, texto, botoes) {
   });
 }
 function esportesDaOutra() {
-  if (!(st.dia && st.inicio && st.dur)) return [];
+  if (!(st.dia && st.inicio)) return [];
   const usadas = st.quadras >= 2 ? [1, 2] : quadrasPrevistas().map(Number);
-  const ini = toMin(st.inicio), fim = ini + st.dur, out = [];
+  const ini = toMin(st.inicio), fim = ini + (st.dur || 30), out = [];
   for (const l of st.dia.grade || []) { const t = toMin(l.hora); if (t < ini || t >= fim) continue; for (const c of [1, 2]) if (!usadas.includes(c) && l[`e${c}`]) out.push(l[`e${c}`]); }
   return [...new Set(out)];
 }
 async function checaEsporte(origem) {
   const outros = esportesDaOutra();
   if (!outros.length) return true;
-  const chave = `${st.data}|${st.inicio}|${st.dur}|${st.quadras}|${st.esporte}`;
+  const chave = `${st.data}|${st.inicio}|${st.quadras}|${st.esporte}|${outros.slice().sort().join()}`;
   if (st.esporte !== 'beach' && outros.includes('beach')) {
     await modalAv('🎾', 'Quadra alugada para beach tennis', 'Nesse horário a outra quadra está alugada para beach tennis, então é permitido somente o aluguel para beach tennis.', [{ txt: 'Entendi', cls: 'sim', v: 1 }]);
-    if (origem === 'esporte') { st.esporte = 'beach'; marcaEsporte(); } else { st.inicio = null; st.dur = null; }
+    if (origem === 'esporte') { st.esporte = 'beach'; marcaEsporte(); }
+    else if (origem === 'tempo' && (st.dur = null, !esportesDaOutra().includes('beach'))) { aviso(`Com ${NOME_ESP[st.esporte]}, escolha um fim antes do horário de beach tennis da outra quadra.`, true); }
+    else { st.inicio = null; st.dur = null; }
     renderDia(); return false;
   }
   const dif = outros.filter((e) => e !== 'beach' && e !== st.esporte);
