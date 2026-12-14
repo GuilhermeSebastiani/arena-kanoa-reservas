@@ -87,7 +87,8 @@ async function cfg() {
   const row = await db.get('SELECT valor FROM config WHERE chave = $1', ['arena']);
   const salvo = row ? JSON.parse(row.valor) : {};
   // as durações vêm sempre do código (o painel não edita isso, mas salvava uma cópia antiga junto)
-  return { ...L.DEFAULTS, ...salvo, duracoes: L.DEFAULTS.duracoes, precos: { ...L.DEFAULTS.precos, ...(salvo.precos || {}) } };
+  // eventos abertos por 1 ano (a cópia salva antiga tinha 90 dias)
+  return { ...L.DEFAULTS, ...salvo, diasAntecedencia: Math.max(Number(salvo.diasAntecedencia) || 0, L.DEFAULTS.diasAntecedencia), duracoes: L.DEFAULTS.duracoes, precos: { ...L.DEFAULTS.precos, ...(salvo.precos || {}) } };
 }
 async function salvarCfg(novo) {
   const json = JSON.stringify(novo);
