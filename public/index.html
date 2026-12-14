@@ -383,6 +383,22 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 .promo-box{background:linear-gradient(135deg,#FFF1E4,#FFE1C7);border:1px solid #F7B989;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:14px;line-height:1.45}
 .promo-box .pt{font:900 13px var(--display);text-transform:uppercase;color:#C2410C;letter-spacing:.5px}
 .promo-box s{color:var(--muted)}
+
+.cal button .oc{position:absolute;left:0;right:0;bottom:0;background:rgba(214,45,32,.32);border-top:2px solid rgba(214,45,32,.75);pointer-events:none}
+.cal button{z-index:0}.cal button>*{position:relative;z-index:1}.cal button .oc{z-index:0;position:absolute}
+.filtro{background:#fff;border:1px solid var(--line,#E3D7C7);border-radius:14px;padding:10px 12px;margin:10px 0 0}
+.filtro summary{cursor:pointer;font:800 14px var(--body);list-style:none}
+.filtro summary::-webkit-details-marker{display:none}
+.filtro .fl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.filtro select{width:100%;padding:9px 8px;border:1px solid var(--line,#E3D7C7);border-radius:10px;font:600 15px var(--body);background:#fff;color:var(--ink)}
+.filtro label{font:700 12px var(--body);color:var(--muted);display:block;margin:0 0 4px}
+.filtro .fq{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center}
+.filtro .fq .limpa{margin-left:auto;border:0;background:none;color:#B94A0A;font:700 13px var(--body);cursor:pointer;text-decoration:underline}
+.filtro .info{font-size:12px;color:var(--muted);margin-top:8px}
+.pagto{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 4px}
+.pagto button{border:2px solid #CDB994;background:#fff;border-radius:12px;padding:10px 6px;cursor:pointer;color:var(--ink);font:700 13px var(--body);display:flex;flex-direction:column;gap:2px;align-items:center}
+.pagto button b{font:900 17px var(--display)}
+.pagto button[aria-pressed=true]{border-color:#F46A18;background:#FFF1E4}
 </style>
 </head>
 <body>
@@ -410,6 +426,12 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
       <button type="button" data-modo="avulso" aria-pressed="true"><b>Avulso</b><small id="sq-avulso">Um dia só</small></button>
       <button type="button" data-modo="fixo" aria-pressed="false"><b>Fixo mensal</b><small id="sq-fixo">Toda semana, o mês todo</small></button>
     </div>
+    <details class="filtro" id="filtro">
+      <summary>🔎 Procurar por horário <span style="font-weight:500;color:var(--muted)">(opcional)</span></summary>
+      <div class="fl"><div><label for="f-ini">Das</label><select id="f-ini"></select></div><div><label for="f-fim">Até</label><select id="f-fim"></select></div></div>
+      <div class="fq" id="f-qs"></div>
+      <div class="info" id="f-info">Escolha o horário e o calendário mostra só os dias em que ele está livre.</div>
+    </details>
     <div class="sub-esp" id="sub-esp" role="group" aria-label="Qual espaço" hidden>
       <button type="button" data-pre="arena" aria-pressed="false"><b>Arena Completa</b><small>Toda a estrutura</small></button>
       <button type="button" data-pre="quiosque" aria-pressed="false"><b>Quiosque</b><small>Festas menores</small></button>
@@ -540,7 +562,7 @@ const fmtDur = (m) => m % 60 ? `${Math.floor(m/60)}h${m%60}` : `${m/60}h`;
 const fmtData = (d) => { const [y,m,dd] = d.split('-'); const w = new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR',{weekday:'long'}); return `${w}, ${dd}/${m}/${y}`; };
 const somaMin = (hhmm, min) => { const [h,m] = hhmm.split(':').map(Number); const t = h*60+m+min; return `${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`; };
 
-const st = { modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
+const st = { filtro: null, pagarTotal: false, modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
 const guarda = { get(){ try { return localStorage.getItem('arena_reserva'); } catch { return null; } }, set(v){ try { v ? localStorage.setItem('arena_reserva', v) : localStorage.removeItem('arena_reserva'); } catch {} } };
 
 async function api(url, opts) {
@@ -561,6 +583,8 @@ async function iniciar() {
   subEsp();
   const qData = /^\d{4}-\d{2}-\d{2}$/.test(qp.get('data') || '') ? qp.get('data') : null;
   if (qData) { st.ano = Number(qData.slice(0, 4)); st.mes = Number(qData.slice(5, 7)); }
+  const mSal = location.pathname.match(/^\/saldo\/([\w-]{36})$/);
+  if (mSal) { try { const r = await api(`/api/saldo/${mSal[1]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
   const mPag = location.pathname.match(/^\/pagar\/([\w-]{36})$/);
   if (mPag) { try { const r = await api(`/api/reservas/${mPag[1]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
   const pend = guarda.get();
@@ -602,14 +626,15 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharMese
 async function carregarMes() {
   $('#mes-nome').textContent = `${MESES[st.mes-1]} ${st.ano}`;
   fecharMeses();
-  const j = await api(`/api/mes?ano=${st.ano}&mes=${st.mes}`);
+  const f = st.tipo === 'quadra' && st.filtro ? `&inicio=${st.filtro.inicio}&fim=${st.filtro.fim}&quadras=${st.filtro.quadras}` : '';
+  const j = await api(`/api/mes?ano=${st.ano}&mes=${st.mes}${f}`);
   st.dias = j.dias;
   renderCal();
 }
 
 function diaLivre(d) {
   if (!d.aberto) return false;
-  if (st.tipo === 'quadra') return d.quadra;
+  if (st.tipo === 'quadra') return st.filtro ? !!d.filtroOk : d.quadra;
   return st.espacoPref ? d[st.espacoPref] : (d.arena || d.quiosque);
 }
 
@@ -630,7 +655,9 @@ function renderCal() {
     const jaPassou = d.data < st.cfg.hoje || (d.data === st.cfg.hoje && !diaLivre(d));
     if (jaPassou) { b.className = 'passado'; b.disabled = true; }
     else if (!d.aberto || (st.tipo === 'quadra' && d.quadraFora)) { b.className = 'fora'; b.disabled = true; }
+    else if (st.tipo === 'quadra' && st.filtro && !d.filtroOk && d.quadra) { b.className = 'fora'; b.disabled = true; b.title = 'Esse horário não está livre nesse dia'; }
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
+    else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); if (d.ocup > 0) { b.innerHTML += `<span class="oc" style="height:${Math.max(8, Math.round(d.ocup * 100))}%"></span>`; b.title = `${Math.round(d.ocup * 100)}% dos horários de quadra ocupados`; } b.onclick = () => escolherDia(d.data); }
     else { const pr = st.tipo === 'evento' && d.promo && (!st.espacoPref || st.espacoPref === d.promo.espaco); b.className = 'livre' + (pr ? ' promo' : '') + (d.data === st.data ? ' sel' : ''); if (pr) b.innerHTML = `${n}<span class="tag promo">PROMO</span>`; b.onclick = () => escolherDia(d.data); }
     b.setAttribute('aria-label', `${n} de ${MESES[st.mes-1]}${b.className === 'ocup' ? ', reservado' : b.disabled ? ', indisponível' : ''}`);
     cal.appendChild(b);
@@ -643,6 +670,10 @@ async function escolherDia(data) {
   st.data = data; st.inicio = null; st.espaco = null;
   renderCal();
   await carregarDia();
+  if (st.tipo === 'quadra' && st.filtro) {
+    const [h1, m1] = st.filtro.inicio.split(':').map(Number), [h2, m2] = st.filtro.fim.split(':').map(Number);
+    st.quadras = st.filtro.quadras; st.inicio = st.filtro.inicio; st.dur = (h2 * 60 + m2) - (h1 * 60 + m1); st.durAtalho = null; renderDia();
+  }
   if (st.tipo === 'evento' && st.espacoPref && st.dia && st.dia.eventos.some((e) => e.espaco === st.espacoPref && e.livre)) { st.espaco = st.espacoPref; renderDia(); }
   (st.tipo === 'quadra' ? $('#bloco-quadra') : $('#bloco-evento')).scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -905,6 +936,8 @@ function subEsp() {
   const fx = modoFixo();
   $('#titulo-dia').hidden = fx; $('#cal-card').hidden = fx;
   $('#nota-30').hidden = !(st.tipo === 'quadra' && !fx);
+  $('#filtro').hidden = !(st.tipo === 'quadra' && !fx);
+  if (!$('#f-ini').options.length) montaFiltro();
   $('#bloco-fixo').hidden = !fx;
   document.querySelectorAll('#sub-esp button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.pre === st.espacoPref));
 }
@@ -935,6 +968,23 @@ function fundoCal() {
   card.style.setProperty('--fundo-tam', tam); card.style.setProperty('--fundo-op', op);
   card.classList.toggle('logo', logo);
 }
+
+// ---- filtro por horário (quadra avulsa)
+function montaFiltro() {
+  const hs = horasOpc(st.cfg.abre, st.cfg.fecha);
+  const ini = st.filtro ? st.filtro.inicio : '';
+  $('#f-ini').innerHTML = '<option value="">--:--</option>' + hs.slice(0, -2).map((h) => `<option${h === ini ? ' selected' : ''}>${h}</option>`).join('');
+  const fins = ini ? hs.filter((h) => h > ini && (Number(h.slice(0, 2)) * 60 + Number(h.slice(3))) - (Number(ini.slice(0, 2)) * 60 + Number(ini.slice(3))) <= 300 && (Number(h.slice(0, 2)) * 60 + Number(h.slice(3))) - (Number(ini.slice(0, 2)) * 60 + Number(ini.slice(3))) >= 60) : [];
+  $('#f-fim').innerHTML = '<option value="">--:--</option>' + fins.map((h) => `<option${st.filtro && h === st.filtro.fim ? ' selected' : ''}>${h}</option>`).join('');
+  const q = st.filtro ? st.filtro.quadras : 1;
+  $('#f-qs').innerHTML = [1, 2].map((n) => `<button type="button" class="chip" data-fq="${n}" aria-pressed="${n === q}">${n} quadra${n > 1 ? 's' : ''}</button>`).join('') + (st.filtro ? '<button type="button" class="limpa" id="f-limpa">Limpar filtro</button>' : '');
+  $('#f-info').innerHTML = st.filtro ? `Mostrando os dias com <b>${st.filtro.inicio} às ${st.filtro.fim}</b> livre (${st.filtro.quadras} quadra${st.filtro.quadras > 1 ? 's' : ''}). Toque no dia e o horário já vem marcado.` : 'Escolha o horário e o calendário mostra só os dias em que ele está livre.';
+  document.querySelectorAll('[data-fq]').forEach((b) => b.onclick = () => { if (st.filtro) { st.filtro.quadras = Number(b.dataset.fq); aplicaFiltro(); } else { st.fq = Number(b.dataset.fq); montaFiltro(); document.querySelectorAll('[data-fq]').forEach((x) => x.setAttribute('aria-pressed', x === b)); } });
+  const lp = $('#f-limpa'); if (lp) lp.onclick = () => { st.filtro = null; montaFiltro(); st.data = null; st.dia = null; st.inicio = null; st.dur = null; carregarMes(); renderDia(); };
+}
+function aplicaFiltro() { montaFiltro(); st.data = null; st.dia = null; st.inicio = null; st.dur = null; renderDia(); carregarMes(); }
+$('#f-ini').onchange = (e) => { const v = e.target.value; if (!v) { st.filtro = null; montaFiltro(); carregarMes(); return; } const [h, m] = v.split(':').map(Number); const t = h * 60 + m + 60; const fim = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; st.filtro = { inicio: v, fim, quadras: st.filtro ? st.filtro.quadras : (st.fq || 1) }; aplicaFiltro(); };
+$('#f-fim').onchange = (e) => { if (!st.filtro || !e.target.value) return; st.filtro.fim = e.target.value; aplicaFiltro(); };
 
 // ---- fixo mensal
 const NOMES_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
@@ -1040,13 +1090,16 @@ function linhasResumo() {
   const e = st.dia.eventos.find((x) => x.espaco === st.espaco);
   const nome = st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque';
   const sinal = e.sinal < e.valor;
+  const escolha = sinal ? `<div class="pagto"><button type="button" data-pg="sinal" aria-pressed="${!st.pagarTotal}">Só o sinal<b>${brl(e.sinal)}</b><small>restante no dia</small></button><button type="button" data-pg="total" aria-pressed="${!!st.pagarTotal}">Pagar tudo<b>${brl(e.valor)}</b><small>já fica quitado</small></button></div>` : '';
   const quando = e.promo ? `<div><b>${e.promo.titulo}: ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')}</b></div>` : `<div><b>${fmtData(st.data)}</b></div>`;
-  return { html: `${quando}<div>Evento · ${nome}</div><div class="total">${brl(e.valor)}</div>${sinal ? `<div class="nota">Agora você paga o sinal de <b>${brl(e.sinal)}</b> para garantir a data. O restante (${brl(e.valor - e.sinal)}) é pago no dia do evento.</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : ''}`, pix: e.sinal };
+  const total = sinal && st.pagarTotal;
+  return { html: `${quando}<div>Evento · ${nome}</div><div class="total">${brl(e.valor)}</div>${escolha}${sinal ? (total ? `<div class="nota">Você paga o valor total agora e o evento já fica quitado.</div>` : `<div class="nota">Agora você paga o sinal de <b>${brl(e.sinal)}</b> para garantir a data. O restante (${brl(e.valor - e.sinal)}) é pago até o dia do evento: 24 horas antes, a gente te manda o link do PIX.</div>`) + `<div class="nota nota-sinal">Como a data fica reservada só para você, o ${total ? 'valor' : 'sinal'} não é devolvido em caso de cancelamento.</div>` : ''}`, pix: total ? e.valor : e.sinal };
 }
 function renderResumo() {
   const r = linhasResumo();
   $('#resumo').innerHTML = r.html + `<div class="nota">O horário fica segurado por ${st.cfg.holdMin} minutos enquanto você paga.</div>`;
   $('#btn-pix').textContent = `Gerar PIX de ${brl(r.pix)}`;
+  document.querySelectorAll('[data-pg]').forEach((b) => b.onclick = () => { st.pagarTotal = b.dataset.pg === 'total'; renderResumo(); atualizaBarra(); });
 }
 
 $('#btn-pix').onclick = async () => {
@@ -1055,7 +1108,7 @@ $('#btn-pix').onclick = async () => {
   const body = { tipo: st.tipo, data: st.data, nome: $('#nome').value.trim(), telefone: $('#tel').value.trim(), email: '' };
   if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens });
   else if (st.tipo === 'quadra') Object.assign(body, { dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null });
-  else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim() });
+  else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim(), pagarTotal: !!st.pagarTotal });
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }
   if (body.telefone.replace(/\D/g,'').length < 10) { err.textContent = 'Informe um telefone com DDD.'; err.hidden = false; return; }
   btn.disabled = true; btn.textContent = 'Gerando PIX…';
@@ -1079,6 +1132,7 @@ function resumoReserva(r) {
   }
   const quando = r.tipo === 'evento' && r.fixo && r.fixo.datas.length > 1 ? `<div><b>${r.fixo.datas.map((x) => fmtData(x.data)).join('<br>')}</b></div>` : `<div><b>${fmtData(r.data)}</b></div>`;
   const oque = r.tipo === 'quadra' ? `<div>${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : `${r.quadras} quadra${r.quadras>1?'s':''}`} · ${r.inicio} às ${r.fim}</div>` : `<div>Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'}</div>`;
+  if (r.saldo) return quando + oque + `<div>Restante do evento: <b>${brl(r.valorPix)}</b> (total ${brl(r.valor)})</div>`;
   const val = r.valorPix < r.valor ? `<div>Sinal: <b>${brl(r.valorPix)}</b> · restante ${brl(r.valor - r.valorPix)} no dia</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : `<div>Valor: <b>${brl(r.valor)}</b></div>`;
   return quando + oque + val;
 }
@@ -1115,7 +1169,7 @@ function mostrarPix(r) {
 async function verificar() {
   if (!st.reserva) return;
   try {
-    const r = await api(`/api/reservas/${st.reserva.id}`);
+    const r = await api(st.reserva.saldo ? `/api/saldo/${st.reserva.id}` : `/api/reservas/${st.reserva.id}`);
     if (r.status === 'confirmada') mostrarOk(r);
     else if (r.status === 'expirada' || r.status === 'cancelada') mostrarExpirou();
     else if (r.status === 'conflito') { $('#status-txt').textContent = 'Pagamento recebido. Vamos entrar em contato sobre o horário.'; clearInterval(poll); }
@@ -1127,7 +1181,7 @@ $('#btn-copiar').onclick = async () => {
   setTimeout(() => $('#btn-copiar').textContent = 'Copiar código PIX', 2500);
 };
 $('#btn-simular').onclick = async () => {
-  try { await api(`/api/teste/pagar/${st.reserva.id}`, { method: 'POST' }); verificar(); } catch (e) { alert(e.message); }
+  try { await api(st.reserva.saldo ? `/api/teste/pagar-saldo/${st.reserva.id}` : `/api/teste/pagar/${st.reserva.id}`, { method: 'POST' }); verificar(); } catch (e) { alert(e.message); }
 };
 // WhatsApp dos donos (tela do PIX e reserva confirmada)
 const DONOS = [['Juliana', '67998158150'], ['Jussara', '67996535463'], ['Tiago', '67998471313'], ['Guilherme', '67999711303']];
@@ -1148,6 +1202,7 @@ function mostrarOk(r) {
   clearInterval(poll); clearInterval(tick); guarda.set(null);
   ['#passo-escolha', '#passo-pix', '#passo-expirou'].forEach((s) => $(s).hidden = true);
   $('#passo-ok').hidden = false; atualizaBarra();
+  $('#passo-ok h3').textContent = r.saldo ? 'Restante pago! Evento quitado' : 'Reserva confirmada!';
   $('#resumo-ok').innerHTML = resumoReserva(r);
   $('#contatos-ok').innerHTML = contatos(r, true);
   window.scrollTo({ top: 0 });

@@ -220,8 +220,19 @@ function eventoDisponivel(cfg, data, espaco, reservas, agoraISO) {
   return true;
 }
 
+// fração (0 a 1) das horas de quadra já ocupadas no dia (as 2 quadras, do abre ao fecha)
+function ocupacaoQuadras(cfg, data, reservas, agoraISO) {
+  const oc = ocupacaoDoDia(cfg, data, reservas, agoraISO);
+  if (oc.quadrasBloqueadas) return 1;
+  const g = gradeDoDia(cfg, oc);
+  let tot = 0, ocup = 0;
+  for (const l of g) for (let c = 1; c <= cfg.totalQuadras; c++) { tot++; if (l[`q${c}`]) ocup++; }
+  return tot ? Math.round((ocup / tot) * 100) / 100 : 0;
+}
+
 // Resumo de um mês para o calendário público: por dia, se há horário de quadra e se evento está livre
-function resumoMes(cfg, ano, mes, reservas, agoraISO) {
+// filtro opcional { inicio, fim, quadras }: marca os dias em que esse horário está livre
+function resumoMes(cfg, ano, mes, reservas, agoraISO, filtro) {
   const dias = [];
   const hoje = agoraLocal().data;
   const limite = addDias(hoje, cfg.diasAntecedencia);
@@ -235,6 +246,13 @@ function resumoMes(cfg, ano, mes, reservas, agoraISO) {
       aberto: true,
       quadraFora,
       quadra: !quadraFora && horariosQuadra(cfg, data, 60, 1, reservas, agoraISO).length > 0,
+      ocup: ocupacaoQuadras(cfg, data, reservas, agoraISO),
+      filtroOk: filtro ? (!quadraFora && (() => {
+        const ini = toMin(filtro.inicio), fim = toMin(filtro.fim);
+        if (data === hoje && ini <= agoraLocal().min) return false;
+        const oc = ocupacaoDoDia(cfg, data, reservas, agoraISO);
+        return !oc.quadrasBloqueadas && quadrasLivresLista(oc.ocup, ini, fim).length >= filtro.quadras;
+      })()) : undefined,
       arena: eventoDisponivel(cfg, data, 'arena', reservas, agoraISO),
       quiosque: eventoDisponivel(cfg, data, 'quiosque', reservas, agoraISO),
       fimDeSemana: ehFimDeSemanaOuFeriado(cfg, data),
@@ -299,5 +317,5 @@ function promoDoDia(cfg, data, espaco) {
 module.exports = {
   DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
   precoEvento, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
-  horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA, promoDoDia,
+  horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA, promoDoDia, ocupacaoQuadras,
 };

@@ -104,4 +104,13 @@ function textoNaoRenovou(m, rows) {
   const mesNome = new Date(rows[0].data + 'T12:00:00Z').toLocaleDateString('pt-BR', { month: 'long', timeZone: 'UTC' });
   return `⏱️ *Fixo não renovado*\n${m.resp} · ${m.telefone}\nOs horários de ${mesNome} foram liberados no site.`;
 }
-module.exports = { textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
+
+function textoSaldo(r, restante, link) {
+  const quando = r.datasTxt || dataBR(r.data);
+  const linhas = ['💰 *Link do restante do evento*', `${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${quando}`, `${r.resp} · ${r.telefone}`, `Restante: ${brl(restante)} (total ${brl(r.valor)})`, `🔗 ${link}`];
+  let n = String(r.telefone || '').replace(/\D/g, ''); if (n.length === 10 || n.length === 11) n = '55' + n;
+  const msg = `Olá, ${String(r.resp || '').split(' ')[0]}! Tudo pronto pro seu evento na Arena Kanoa 🎉. Segue o link pra pagar o restante (${brl(restante)}) pelo PIX: ${link}`;
+  if (n) linhas.push(`👉 Mandar pro cliente: https://wa.me/${n}?text=${encodeURIComponent(msg)}`);
+  return linhas.join('\n');
+}
+module.exports = { textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };

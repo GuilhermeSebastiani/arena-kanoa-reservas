@@ -240,11 +240,11 @@ async function criarPromoSite(c, pr, body, ip) {
     const todas = await reservasEntre(datas[0], datas[datas.length - 1]);
     if (!datas.every((d) => L.eventoDisponivel(c, d, pr.espaco, todas, agora))) throw Object.assign(new Error('Essa promoção não está mais disponível.'), { status: 409 });
     const grupo = uid();
-    const sinal = L.round2(pr.valor * (Number(c.sinalEventoPct) || 100) / 100);
+    const sinal = body.pagarTotal ? pr.valor : L.round2(pr.valor * (Number(c.sinalEventoPct) || 100) / 100);
     const hold = mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin;
     const expira = new Date(Date.now() + hold * 60e3).toISOString();
     const pix = await mp.criarPix({
-      reservaId: grupo, valor: sinal, descricao: `Arena Kanoa - ${pr.titulo} (${datas.map((d) => d.slice(8) + '/' + d.slice(5, 7)).join(' e ')}) - sinal`, nome,
+      reservaId: grupo, valor: sinal, descricao: `Arena Kanoa - ${pr.titulo} (${datas.map((d) => d.slice(8) + '/' + d.slice(5, 7)).join(' e ')})${body.pagarTotal ? '' : ' - sinal'}`, nome,
       email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(expira),
       notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined,
     });
@@ -341,6 +341,66 @@ async function verificarRenovacoes() {
   if (mudou) await salvarRenov(ren);
 }
 
+
+// ---------- restante do evento (80%) ----------
+// 24 horas antes do evento, gera um PIX do restante e manda o link no WhatsApp da Arena para encaminhar ao cliente.
+async function lerSaldos() { const row = await db.get('SELECT valor FROM config WHERE chave = $1', ['saldos']); try { return row ? JSON.parse(row.valor) : {}; } catch { return {}; } }
+async function salvarSaldos(v) { const json = JSON.stringify(v); const r = await db.run('UPDATE config SET valor = $1 WHERE chave = $2', [json, 'saldos']); if (!r.changes) await db.run('INSERT INTO config (chave, valor) VALUES ($1, $2)', ['saldos', json]); }
+async function verificarSaldos() {
+  const hoje = L.agoraLocal().data;
+  const sal = await lerSaldos();
+  let mudou = false;
+  const evs = await db.all("SELECT * FROM reservas WHERE tipo = 'evento' AND status = 'confirmada' AND origem = 'site' AND valor_pix > 0 AND data >= $1 AND data <= $2", [hoje, L.addDias(hoje, 2)]);
+  for (const ev of evs) {
+    if (sal[ev.id]) continue;
+    const r = await resumoGrupo(ev);
+    const primeiro = r.grupo ? (await db.get('SELECT MIN(data) AS d FROM reservas WHERE grupo = $1', [r.grupo])).d : r.data;
+    const inicioEv = Date.parse(`${primeiro}T08:00:00-04:00`);
+    if (Date.now() < inicioEv - 24 * 3600e3) continue;
+    const restante = L.round2(Number(r.valor) - Number(ev.valor_pix));
+    if (restante <= 0.009) { sal[ev.id] = { status: 'pago', valor: 0 }; mudou = true; continue; }
+    const expira = new Date(Date.parse(`${primeiro}T23:59:00-04:00`)).toISOString();
+    let pix;
+    try {
+      pix = await mp.criarPix({ reservaId: `saldo-${ev.id}`, valor: restante, descricao: `Arena Kanoa - restante do evento ${primeiro.slice(8)}/${primeiro.slice(5, 7)}`, nome: ev.resp,
+        email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(expira), notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
+    } catch (e) { console.error('[saldo pix]', e.message); continue; }
+    sal[ev.id] = { status: 'pendente', valor: restante, pixId: pix.id, copia: pix.copia || null, qr: pix.qrBase64 || null, expira, criado: agoraISO() };
+    mudou = true;
+    avisos.enviar(avisos.textoSaldo(r, restante, `${BASE_PUB}/saldo/${ev.id}`)).catch(() => {});
+    console.log(`[saldo] evento ${ev.id}: link do restante ${restante}`);
+  }
+  if (mudou) await salvarSaldos(sal);
+}
+async function aplicarSaldo(evId, pagoEm) {
+  return exclusivo(async () => {
+    const sal = await lerSaldos();
+    const s = sal[evId];
+    if (!s || s.status === 'pago') return s;
+    s.status = 'pago'; s.pagoEm = pagoEm || agoraISO();
+    await salvarSaldos(sal);
+    const ev = await db.get('SELECT * FROM reservas WHERE id = $1', [evId]);
+    if (ev) {
+      await db.run('UPDATE reservas SET valor_pix = $1, obs = $2 WHERE id = $3', [L.round2(Number(ev.valor_pix) + Number(s.valor)), `${ev.obs ? ev.obs + ' | ' : ''}Restante de ${s.valor.toFixed(2)} pago por PIX`, evId]);
+      avisos.enviar(`💰 *Restante do evento pago ✅*\n${ev.resp} · ${ev.telefone}\n${ev.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${ev.data.slice(8)}/${ev.data.slice(5, 7)}\nValor: ${Number(s.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`).catch(() => {});
+    }
+    return s;
+  });
+}
+async function publicaSaldo(evId) {
+  const sal = await lerSaldos();
+  const s = sal[evId];
+  const ev = await db.get('SELECT * FROM reservas WHERE id = $1', [evId]);
+  if (!s || !ev) return null;
+  if (s.status === 'pendente' && s.pixId && mp.modo() === 'mp') {
+    try { const pg = await mp.consultar(s.pixId); if (pg && pg.status === 'approved') { await aplicarSaldo(evId, pg.pagoEm); s.status = 'pago'; } } catch {}
+  }
+  const base = await publicaFixo(ev);
+  const vencido = s.status === 'pendente' && s.expira < agoraISO();
+  return { ...base, saldo: true, valorPix: s.valor, copia: s.status === 'pendente' ? s.copia : undefined, qr: s.status === 'pendente' ? s.qr : undefined,
+    expiraEm: s.expira, status: s.status === 'pago' ? 'confirmada' : vencido ? 'expirada' : 'pendente', resp: undefined };
+}
+
 // ---------- criação de reserva pelo site ----------
 async function criarReservaSite(body, ip) {
   if (body.tipo === 'fixo') return criarFixoSite(body, ip);
@@ -388,7 +448,7 @@ async function criarReservaSite(body, ip) {
       const espaco = body.espaco === 'quiosque' ? 'quiosque' : 'arena';
       if (!L.eventoDisponivel(c, data, espaco, doDia, agora)) throw Object.assign(new Error('Essa data não está mais disponível para evento.'), { status: 409 });
       const valor = L.precoEvento(c, data, espaco);
-      r = { ...r, espaco, quadras: 0, valor, valor_pix: L.round2(valor * (Number(c.sinalEventoPct) || 100) / 100) };
+      r = { ...r, espaco, quadras: 0, valor, valor_pix: body.pagarTotal ? valor : L.round2(valor * (Number(c.sinalEventoPct) || 100) / 100) };
     }
 
     const hold = mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin;
@@ -525,7 +585,7 @@ async function rotear(req, res) {
   // acervo de fotos/vídeos e campanhas (ex.: /midia/fotos/quadra1.jpg, /promo/arenakanoa_fimdeano_01.jpg)
   if ((M === 'GET' || M === 'HEAD') && /^\/(midia|promo|img)(\/[\w-]+){0,2}\/[\w.-]+\.(jpg|png|mp4|json)$/.test(p)) return estatico(res, p.slice(1), req);
   if (M === 'GET' && p === '/saude') return send(res, 200, { ok: true });
-  if (M === 'GET' && /^\/pagar\/[\w-]{36}$/.test(p)) return estatico(res, 'index.html');
+  if (M === 'GET' && /^\/(pagar|saldo)\/[\w-]{36}$/.test(p)) return estatico(res, 'index.html');
 
   // API pública
   if (M === 'GET' && p === '/api/config') {
@@ -543,7 +603,9 @@ async function rotear(req, res) {
     if (!ano || !mes || mes < 1 || mes > 12) return erro(res, 400, 'Mês inválido.');
     const de = `${ano}-${String(mes).padStart(2, '0')}-01`;
     const ate = `${ano}-${String(mes).padStart(2, '0')}-31`;
-    return send(res, 200, { dias: L.resumoMes(c, ano, mes, await reservasEntre(de, ate), agoraISO()) });
+    let filtro = null;
+    if (/^\d{2}:\d{2}$/.test(q.inicio || '') && /^\d{2}:\d{2}$/.test(q.fim || '') && q.fim > q.inicio) filtro = { inicio: q.inicio, fim: q.fim, quadras: Number(q.quadras) === 2 ? 2 : 1 };
+    return send(res, 200, { dias: L.resumoMes(c, ano, mes, await reservasEntre(de, ate), agoraISO(), filtro) });
   }
   if (M === 'GET' && p === '/api/dia') {
     const c = await cfg();
@@ -571,6 +633,10 @@ async function rotear(req, res) {
       })),
     });
   }
+  { const ms = /^\/api\/saldo\/([\w-]{36})$/.exec(p);
+    if (M === 'GET' && ms) { const o = await publicaSaldo(ms[1]); return o ? send(res, 200, o) : erro(res, 404, 'Link não encontrado.'); }
+    const mt = /^\/api\/teste\/pagar-saldo\/([\w-]{36})$/.exec(p);
+    if (M === 'POST' && mt && mp.modoTeste()) { await aplicarSaldo(mt[1]); return send(res, 200, { ok: true }); } }
   if (M === 'POST' && p === '/api/fixo/cotar') {
     const b = await lerJSON(req);
     const cot = await cotacaoFixo(await cfg(), String(b.mes || ''), b.itens);
@@ -604,7 +670,9 @@ async function rotear(req, res) {
       const livre = pr.datas.every((d) => L.eventoDisponivel(c, d, pr.espaco, rs, agora));
       promocoes.push({ id: pr.id, titulo: pr.titulo, espaco: pr.espaco, datas: pr.datas, valor: pr.valor, valorDe: pr.valorDe || null, descricao: pr.descricao || '', livre });
     }
-    return send(res, 200, { atualizado: hoje, reservados: datas.sort(), promocoes }, { 'Access-Control-Allow-Origin': SITE_ORIGIN === '*' ? '*' : SITE_ORIGIN });
+    const quadras = {};
+    for (let i = 0; i < 62; i++) { const d = L.addDias(hoje, i); const o = L.ocupacaoQuadras(c, d, rs, agora); if (o > 0 && !datas.includes(d)) quadras[d] = o; }
+    return send(res, 200, { atualizado: hoje, reservados: datas.sort(), promocoes, quadras }, { 'Access-Control-Allow-Origin': SITE_ORIGIN === '*' ? '*' : SITE_ORIGIN });
   }
   if (M === 'GET' && p === '/api/export') {
     if (!EXPORT_TOKEN || q.token !== EXPORT_TOKEN) return erro(res, 403, 'Sem acesso.');
@@ -629,7 +697,9 @@ async function rotear(req, res) {
     if (!mp.assinaturaValida(req.headers, String(id))) return erro(res, 401, 'assinatura inválida');
     try {
       const pg = await mp.consultar(String(id));
-      if (pg && pg.ref) {
+      if (pg && pg.ref && String(pg.ref).startsWith('saldo-')) {
+        if (pg.status === 'approved') await aplicarSaldo(String(pg.ref).slice(6), pg.pagoEm);
+      } else if (pg && pg.ref) {
         const r = await db.get('SELECT * FROM reservas WHERE id = $1', [pg.ref]);
         if (r && r.mp_payment_id === pg.id) await aplicarPagamento(r, pg);
       }
@@ -803,7 +873,7 @@ async function main() {
       if (!res.headersSent) erro(res, status, e.status ? e.message : 'Erro interno. Tente novamente.');
     }
   }).listen(PORT, () => console.log(`Arena Kanoa reservas na porta ${PORT}`));
-  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message));
+  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message)).then(() => exclusivo(verificarSaldos)).catch((e) => console.error('[saldo]', e.message));
   setTimeout(rodarRenov, 20e3); setInterval(rodarRenov, 10 * 60e3);
 }
 
