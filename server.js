@@ -792,6 +792,10 @@ async function rotear(req, res) {
         const v = L.round2(Number(String(b.valor).replace(',', '.')));
         if (!(v >= 0) || v > 100000) return erro(res, 400, 'Valor inválido.');
         await db.run('UPDATE reservas SET valor = $1 WHERE id = $2', [v, r.id]);
+        // se o link do restante já tinha sido gerado e ainda não foi pago, descarta: o próximo sai com a diferença nova
+        const sal = await lerSaldos();
+        const alvo = r.grupo ? (await db.get('SELECT id FROM reservas WHERE grupo = $1 AND valor_pix > 0', [r.grupo]) || r).id : r.id;
+        if (sal[alvo] && sal[alvo].status !== 'pago') { delete sal[alvo]; await salvarSaldos(sal); }
       }
       else return erro(res, 400, 'Ação inválida.');
       return send(res, 200, { ok: true });

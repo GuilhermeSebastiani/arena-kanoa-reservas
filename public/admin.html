@@ -335,7 +335,7 @@ function itemReserva(r) {
   const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}` : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`);
   const hora = r.inicio ? `${r.inicio}–${r.fim}` : 'dia todo';
   const inativo = ['cancelada','expirada'].includes(r.status);
-  const pago = r.valor_pix && r.valor_pix < r.valor ? ` · sinal ${brl(r.valor_pix)}` : '';
+  const pago = r.valor_pix && r.valor_pix < r.valor ? ` · pago ${brl(r.valor_pix)} · falta ${brl(r.valor - r.valor_pix)}` : r.valor_pix && r.valor_pix >= r.valor && r.tipo === 'evento' ? ' · quitado' : '';
   const acoes = [];
   if (['pendente','expirada'].includes(r.status)) acoes.push(`<button class="b pri" data-acao="confirmar" data-id="${r.id}">Marcar pago</button>`);
   if (r.status === 'pendente' && $('#aviso-teste').hidden === false && r.origem === 'site') acoes.push(`<button class="b" data-acao="simular_pago" data-id="${r.id}">Simular PIX</button>`);
@@ -358,7 +358,7 @@ function itemFixo(f) {
 function bindAcoes(depois = carregarAgenda) {
   document.querySelectorAll('[data-editar-valor]').forEach((b) => b.onclick = async () => {
     const atual = Number(b.dataset.valor).toFixed(2).replace('.', ',');
-    const novo = prompt('Novo valor da reserva (R$). Use para preço combinado ou desconto:', atual);
+    const novo = prompt('Valor total combinado (R$). Ex.: 1500. O link do restante sai só com a diferença do que já foi pago:', atual);
     if (novo === null || novo.trim() === '' || novo.trim() === atual) return;
     try { await api(`/admin/api/reservas/${b.dataset.editarValor}`, { method: 'POST', body: JSON.stringify({ acao: 'valor', valor: novo.trim().replace(/\./g, '').replace(',', '.') }) }); depois(); }
     catch (er) { alert(er.message); }
