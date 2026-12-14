@@ -377,6 +377,12 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 .fx-total b{font:900 24px var(--display)}
 .fx-add{width:100%;border:2px dashed #CDB994;background:transparent;border-radius:14px;padding:12px;font:800 15px var(--body);color:var(--ink);cursor:pointer;margin-bottom:10px}
 .fx-leg{font-size:12px;color:var(--muted);margin:2px 0 10px}
+
+.cal .tag.promo{background:#F46A18;color:#fff;border-radius:6px;padding:1px 4px;font:900 8px/1.3 var(--body);letter-spacing:.3px}
+.cal button.livre.promo{border-color:#F46A18!important;box-shadow:inset 0 0 0 1px #F46A18}
+.promo-box{background:linear-gradient(135deg,#FFF1E4,#FFE1C7);border:1px solid #F7B989;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:14px;line-height:1.45}
+.promo-box .pt{font:900 13px var(--display);text-transform:uppercase;color:#C2410C;letter-spacing:.5px}
+.promo-box s{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -555,6 +561,8 @@ async function iniciar() {
   subEsp();
   const qData = /^\d{4}-\d{2}-\d{2}$/.test(qp.get('data') || '') ? qp.get('data') : null;
   if (qData) { st.ano = Number(qData.slice(0, 4)); st.mes = Number(qData.slice(5, 7)); }
+  const mPag = location.pathname.match(/^\/pagar\/([\w-]{36})$/);
+  if (mPag) { try { const r = await api(`/api/reservas/${mPag[1]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
   const pend = guarda.get();
   if (pend) { try { const r = await api(`/api/reservas/${pend}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); } catch {} guarda.set(null); }
   await carregarMes();
@@ -623,7 +631,7 @@ function renderCal() {
     if (jaPassou) { b.className = 'passado'; b.disabled = true; }
     else if (!d.aberto || (st.tipo === 'quadra' && d.quadraFora)) { b.className = 'fora'; b.disabled = true; }
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
-    else { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); b.onclick = () => escolherDia(d.data); }
+    else { const pr = st.tipo === 'evento' && d.promo && (!st.espacoPref || st.espacoPref === d.promo.espaco); b.className = 'livre' + (pr ? ' promo' : '') + (d.data === st.data ? ' sel' : ''); if (pr) b.innerHTML = `${n}<span class="tag promo">PROMO</span>`; b.onclick = () => escolherDia(d.data); }
     b.setAttribute('aria-label', `${n} de ${MESES[st.mes-1]}${b.className === 'ocup' ? ', reservado' : b.disabled ? ', indisponível' : ''}`);
     cal.appendChild(b);
   }
@@ -667,8 +675,9 @@ function renderDia() {
       return `<div class="esp" role="button" tabindex="${e.livre ? 0 : -1}" data-esp="${e.espaco}" aria-pressed="${e.espaco===st.espaco}" aria-disabled="${!e.livre}">
         <div class="linha">
           <div><div class="nome"><b>${info.nome}</b><button type="button" class="foto-btn" data-ver="${e.espaco}" aria-label="Ver fotos: ${info.nome}">${ICONE_FOTO}</button></div><small>${sub}</small></div>
-          <div class="preco">${brl(e.valor)}${e.sinal < e.valor ? `<small>sinal de ${brl(e.sinal)} no PIX</small>` : ''}</div>
+          <div class="preco">${e.promo && e.promo.valorDe ? `<small><s>${brl(e.promo.valorDe)}</s></small>` : ''}${brl(e.valor)}${e.sinal < e.valor ? `<small>sinal de ${brl(e.sinal)} no PIX</small>` : ''}</div>
         </div>
+        ${e.promo ? `<div class="promo-box"><div class="pt">🎉 ${e.promo.titulo}</div>${e.promo.descricao || ''}<br><b>Reserva os dias ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')} juntos.</b></div>` : ''}
         <div class="det">${info.det}${e.sinal < e.valor ? `<p class="sinal-info">Para garantir a data você paga <b>${Math.round(e.sinal / e.valor * 100)}% de sinal</b> no PIX e o restante no dia. Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</p>` : ''}<button type="button" class="ver" data-ver="${e.espaco}">${ICONE_FOTO} ${e.espaco === 'arena' ? 'Ver a Arena de cima e as fotos' : 'Ver fotos do quiosque'}</button></div>
       </div>`;
     }).join('');
@@ -1031,7 +1040,8 @@ function linhasResumo() {
   const e = st.dia.eventos.find((x) => x.espaco === st.espaco);
   const nome = st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque';
   const sinal = e.sinal < e.valor;
-  return { html: `<div><b>${fmtData(st.data)}</b></div><div>Evento · ${nome}</div><div class="total">${brl(e.valor)}</div>${sinal ? `<div class="nota">Agora você paga o sinal de <b>${brl(e.sinal)}</b> para garantir a data. O restante (${brl(e.valor - e.sinal)}) é pago no dia do evento.</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : ''}`, pix: e.sinal };
+  const quando = e.promo ? `<div><b>${e.promo.titulo}: ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')}</b></div>` : `<div><b>${fmtData(st.data)}</b></div>`;
+  return { html: `${quando}<div>Evento · ${nome}</div><div class="total">${brl(e.valor)}</div>${sinal ? `<div class="nota">Agora você paga o sinal de <b>${brl(e.sinal)}</b> para garantir a data. O restante (${brl(e.valor - e.sinal)}) é pago no dia do evento.</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : ''}`, pix: e.sinal };
 }
 function renderResumo() {
   const r = linhasResumo();
@@ -1067,7 +1077,7 @@ function resumoReserva(r) {
     r.fixo.datas.forEach((x) => { const k = `${NOMES_DIA[new Date(x.data + 'T12:00:00').getDay()]} · ${x.inicio} às ${x.fim} · ${x.quadrasNum ? nomeQuadras(x.quadrasNum.split(',')) : x.quadras + ' quadra(s)'}`; (por[k] = por[k] || []).push(`${x.data.slice(8)}/${x.data.slice(5, 7)}`); });
     return `<div><b>Fixo mensal</b></div>${Object.entries(por).map(([k, ds]) => `<div>${k}<br><small>${ds.join(', ')}</small></div>`).join('')}<div class="total">${brl(r.valorPix)}</div>`;
   }
-  const quando = `<div><b>${fmtData(r.data)}</b></div>`;
+  const quando = r.tipo === 'evento' && r.fixo && r.fixo.datas.length > 1 ? `<div><b>${r.fixo.datas.map((x) => fmtData(x.data)).join('<br>')}</b></div>` : `<div><b>${fmtData(r.data)}</b></div>`;
   const oque = r.tipo === 'quadra' ? `<div>${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : `${r.quadras} quadra${r.quadras>1?'s':''}`} · ${r.inicio} às ${r.fim}</div>` : `<div>Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'}</div>`;
   const val = r.valorPix < r.valor ? `<div>Sinal: <b>${brl(r.valorPix)}</b> · restante ${brl(r.valor - r.valorPix)} no dia</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : `<div>Valor: <b>${brl(r.valor)}</b></div>`;
   return quando + oque + val;
@@ -1095,6 +1105,7 @@ function mostrarPix(r) {
   const limite = new Date(fim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const atualiza = () => {
     const s = Math.max(0, Math.round((fim - Date.now()) / 1000));
+    if (s > 86400) { const dt = new Date(fim).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); $('#prazo').innerHTML = `Pague até <span class="timer">${dt} às ${limite}</span> para garantir seus horários`; return; }
     if (s > 1800) { $('#prazo').innerHTML = `Pague até as <span class="timer">${limite}</span> para garantir o horário`; return; }
     $('#prazo').innerHTML = `Seu horário fica guardado por mais <span class="timer">${Math.floor(s/60)} min ${String(s%60).padStart(2,'0')} s</span>`;
   };

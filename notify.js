@@ -29,7 +29,7 @@ function texto(r, motivo) {
     const qs = r.quadras_num ? `Quadra ${String(r.quadras_num).replace(',', ' e ')}` : `${r.quadras} quadra(s)`;
     linhas.push(`${qs} · ${dataBR(r.data)} · ${r.inicio} às ${r.fim}`);
   } else {
-    linhas.push(`${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${dataBR(r.data)}`);
+    linhas.push(`${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${r.datasTxt ? r.datasTxt : dataBR(r.data)}`);
   }
   linhas.push(`${r.resp} · ${r.telefone}`);
   const pago = motivo === 'aguardando' ? 'PIX pendente' : 'PIX pago ✅';
@@ -62,7 +62,7 @@ function avisarReserva(r, motivo) { enviar(texto(r, motivo)).catch((e) => consol
 function qNome(n) { return n ? `Quadra ${String(n).replace(',', ' e ')}` : ''; }
 function textoFixo(m, rows, motivo) {
   const cab = motivo === 'conflito' ? '⚠️ *Fixo mensal pago fora do prazo e algum horário já estava ocupado!* Conferir.'
-    : motivo === 'aguardando' ? '📅 *Novo fixo mensal* (aguardando PIX)' : '📅 *Novo fixo mensal!*';
+    : motivo === 'aguardando' ? '📅 *Novo fixo mensal* (aguardando PIX)' : /^Renovação/.test(m.obs || '') ? '🔁 *Fixo renovado! PIX pago ✅*' : '📅 *Novo fixo mensal!*';
   const linhas = [cab, `${m.resp} · ${m.telefone}`];
   const porItem = {};
   for (const r of rows) {
@@ -82,4 +82,26 @@ function textoAfetados(ev, rows, painel) {
   return linhas.join('\n');
 }
 function avisarFixosAfetados(ev, rows, painel) { enviar(textoAfetados(ev, rows, painel)).catch((e) => console.error('[aviso whatsapp]', e.message)); }
-module.exports = { avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
+
+function textoRenovacao(m, rows, link, ate) {
+  const porItem = {};
+  for (const r of rows) {
+    const k = `${DIAS[new Date(r.data + 'T12:00:00Z').getUTCDay()]} ${r.inicio} às ${r.fim} · ${r.quadras} quadra${r.quadras > 1 ? 's' : ''}`;
+    (porItem[k] = porItem[k] || []).push(r.data.slice(8) + '/' + r.data.slice(5, 7));
+  }
+  const mesNome = new Date(rows[0].data + 'T12:00:00Z').toLocaleDateString('pt-BR', { month: 'long', timeZone: 'UTC' });
+  const linhas = [`🔁 *Renovação do fixo · ${mesNome}*`, `${m.resp} · ${m.telefone}`];
+  for (const [k, ds] of Object.entries(porItem)) linhas.push(`• ${k}: ${ds.join(', ')}`);
+  linhas.push(`${brl(m.valor_pix)} · pagar até ${ate}`);
+  linhas.push(`🔗 Link de pagamento: ${link}`);
+  let n = String(m.telefone || '').replace(/\D/g, ''); if (n.length === 10 || n.length === 11) n = '55' + n;
+  const msg = `Olá, ${String(m.resp || '').split(' ')[0]}! Seu fixo da Arena Kanoa de ${mesNome} já está separado pra você 🎾. Para manter os horários, é só pagar o PIX neste link até ${ate}: ${link}`;
+  if (n) linhas.push(`👉 Mandar pro cliente: https://wa.me/${n}?text=${encodeURIComponent(msg)}`);
+  linhas.push('Se não pagar até lá, os horários são liberados.');
+  return linhas.join('\n');
+}
+function textoNaoRenovou(m, rows) {
+  const mesNome = new Date(rows[0].data + 'T12:00:00Z').toLocaleDateString('pt-BR', { month: 'long', timeZone: 'UTC' });
+  return `⏱️ *Fixo não renovado*\n${m.resp} · ${m.telefone}\nOs horários de ${mesNome} foram liberados no site.`;
+}
+module.exports = { textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };

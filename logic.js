@@ -33,7 +33,12 @@ const DEFAULTS = {
     { id: 'lidiane-qua', nome: 'Lidiane Pieroni', dias: [3], inicio: '17:30', fim: '19:30', quadras: 1 },
     { id: 'misto-qui', nome: 'Misto', dias: [4], inicio: '17:30', fim: '19:30', quadras: 2 },
   ],
-  fixosCancelados: [],      // "YYYY-MM-DD|idDoFixo"
+  fixosCancelados: [],
+  // promoções de evento: preço do pacote (todas as datas juntas); aparecem no calendário com a etiqueta PROMOÇÃO
+  promocoes: [
+    { id: 'natal-2026', titulo: 'Pacote Natal', espaco: 'arena', datas: ['2026-12-24', '2026-12-25'], valor: 1500, valorDe: 2000,
+      descricao: 'Arena Completa nos dias 24 e 25 de dezembro: os 2 dias de R$ 2.000 por R$ 1.500.' },
+  ],      // "YYYY-MM-DD|idDoFixo"
 };
 
 const toMin = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return h * 60 + (m || 0); };
@@ -233,6 +238,7 @@ function resumoMes(cfg, ano, mes, reservas, agoraISO) {
       arena: eventoDisponivel(cfg, data, 'arena', reservas, agoraISO),
       quiosque: eventoDisponivel(cfg, data, 'quiosque', reservas, agoraISO),
       fimDeSemana: ehFimDeSemanaOuFeriado(cfg, data),
+      promo: (() => { const p = promoDoDia(cfg, data); return p ? { id: p.id, titulo: p.titulo, espaco: p.espaco } : undefined; })(),
     });
   }
   return dias;
@@ -284,8 +290,14 @@ function cotarFixo(cfg, mes, itens, reservas, agoraISO) {
   return { mes, valorHora: vh, itens: out, total: round2(total), linhas: extra };
 }
 
+// promoção ativa que cobre essa data (e esse espaço, se informado)
+function promoDoDia(cfg, data, espaco) {
+  const hoje = agoraLocal().data;
+  return (cfg.promocoes || []).find((p) => Array.isArray(p.datas) && p.datas.includes(data) && (!espaco || p.espaco === espaco) && p.datas.every((d) => d >= hoje)) || null;
+}
+
 module.exports = {
   DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
   precoEvento, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
-  horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA,
+  horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA, promoDoDia,
 };

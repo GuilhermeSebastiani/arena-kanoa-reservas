@@ -136,8 +136,11 @@ async function aplicarPagamento(r, pg) {
     if (atual.grupo) await db.run('UPDATE reservas SET status = $1, pago_em = $2 WHERE grupo = $3 AND id <> $4', [status, pg.pagoEm || agora, atual.grupo, atual.id]);
     const final = await db.get('SELECT * FROM reservas WHERE id = $1', [atual.id]);
     if (final && final.tipo === 'fixo') avisos.avisarFixo(final, await db.all('SELECT * FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [final.grupo]), status === 'conflito' ? 'conflito' : 'pago');
-    else if (final && final.origem === 'site') avisos.avisarReserva(final, status === 'conflito' ? 'conflito' : 'pago');
-    if (final && status === 'confirmada') avisarFixosDoEvento(final).catch((e) => console.error('[aviso fixo]', e.message));
+    else if (final && final.origem === 'site') avisos.avisarReserva(await resumoGrupo(final), status === 'conflito' ? 'conflito' : 'pago');
+    if (final && status === 'confirmada') {
+      const doGrupo = final.grupo ? await db.all('SELECT * FROM reservas WHERE grupo = $1', [final.grupo]) : [final];
+      for (const x of doGrupo) await avisarFixosDoEvento(x).catch((e) => console.error('[aviso fixo]', e.message));
+    }
     return final;
   });
 }
@@ -204,8 +207,9 @@ async function criarFixoSite(body, ip) {
 }
 async function publicaFixo(r) {
   const out = publica(r);
-  if (r.tipo === 'fixo' && r.grupo) {
-    const rows = await db.all('SELECT data, inicio, fim, quadras, quadras_num FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [r.grupo]);
+  if (r.grupo) {
+    const rows = await db.all('SELECT data, inicio, fim, quadras, quadras_num, valor FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [r.grupo]);
+    out.valor = L.round2(rows.reduce((a, x) => a + Number(x.valor || 0), 0));
     out.fixo = { datas: rows.map((x) => ({ data: x.data, inicio: x.inicio, fim: x.fim, quadras: x.quadras, quadrasNum: x.quadras_num })), obs: r.obs };
   }
   return out;
@@ -221,10 +225,127 @@ async function avisarFixosDoEvento(ev) {
   if (rs.length || doPainel.length) avisos.avisarFixosAfetados(ev, rs, doPainel);
 }
 
+
+// ---------- promoção (pacote de datas) ----------
+async function criarPromoSite(c, pr, body, ip) {
+  const nome = String(body.nome || '').trim().slice(0, 80);
+  const telefone = String(body.telefone || '').replace(/[^\d+() -]/g, '').slice(0, 30);
+  const obs = String(body.obs || '').trim().slice(0, 400);
+  if (nome.length < 3) throw Object.assign(new Error('Informe seu nome.'), { status: 400 });
+  if (telefone.replace(/\D/g, '').length < 10) throw Object.assign(new Error('Informe um telefone com DDD.'), { status: 400 });
+  if (limitado(ip)) throw Object.assign(new Error('Muitas tentativas. Tente de novo mais tarde.'), { status: 429 });
+  return exclusivo(async () => {
+    const agora = agoraISO();
+    const datas = [...pr.datas].sort();
+    const todas = await reservasEntre(datas[0], datas[datas.length - 1]);
+    if (!datas.every((d) => L.eventoDisponivel(c, d, pr.espaco, todas, agora))) throw Object.assign(new Error('Essa promoção não está mais disponível.'), { status: 409 });
+    const grupo = uid();
+    const sinal = L.round2(pr.valor * (Number(c.sinalEventoPct) || 100) / 100);
+    const hold = mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin;
+    const expira = new Date(Date.now() + hold * 60e3).toISOString();
+    const pix = await mp.criarPix({
+      reservaId: grupo, valor: sinal, descricao: `Arena Kanoa - ${pr.titulo} (${datas.map((d) => d.slice(8) + '/' + d.slice(5, 7)).join(' e ')}) - sinal`, nome,
+      email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(expira),
+      notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined,
+    });
+    const porDia = L.round2(pr.valor / datas.length);
+    for (let i = 0; i < datas.length; i++) {
+      const mestre = i === 0;
+      await db.run(
+        `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, email, valor, valor_pix, status, origem,
+          mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num, grupo)
+         VALUES ($1,'evento',$2,NULL,NULL,0,$3,$4,$5,NULL,$6,$7,'pendente','site',$8,$9,$10,$11,$12,$13,NULL,$14)`,
+        [mestre ? grupo : uid(), datas[i], pr.espaco, nome, telefone, porDia, mestre ? sinal : 0, pix.id,
+          mestre ? (pix.copia || null) : null, mestre ? (pix.qrBase64 || null) : null, expira, `${pr.titulo}${obs ? ' · ' + obs : ''}`, agora, grupo],
+      );
+    }
+    const mestre = await db.get('SELECT * FROM reservas WHERE id = $1', [grupo]);
+    if (mp.modo() === 'manual') avisos.avisarReserva(await resumoGrupo(mestre), 'aguardando');
+    return { ...(await publicaFixo(mestre)), teste: pix.teste };
+  });
+}
+// junta as datas de um pacote para o aviso: valor total e "24 e 25/12"
+async function resumoGrupo(r) {
+  if (!r || !r.grupo) return r;
+  const rows = await db.all('SELECT data, valor FROM reservas WHERE grupo = $1 ORDER BY data', [r.grupo]);
+  return { ...r, valor: L.round2(rows.reduce((a, x) => a + Number(x.valor || 0), 0)), datasTxt: rows.map((x) => x.data.slice(8) + '/' + x.data.slice(5, 7)).join(' e ') };
+}
+
+
+// ---------- renovação automática do fixo mensal ----------
+// No último dia do fixo, segura o mês seguinte (mesmos dias e horários) e cria um link de pagamento
+// que vale até 48 horas antes do primeiro dia. Pagou: renova. Não pagou: os horários voltam a ficar livres.
+const BASE_PUB = (BASE_URL || 'https://reservas.arenakanoa.com.br').replace(/\/$/, '');
+async function lerRenov() { const row = await db.get('SELECT valor FROM config WHERE chave = $1', ['renovacoes']); try { return row ? JSON.parse(row.valor) : {}; } catch { return {}; } }
+async function salvarRenov(v) { const json = JSON.stringify(v); const r = await db.run('UPDATE config SET valor = $1 WHERE chave = $2', [json, 'renovacoes']); if (!r.changes) await db.run('INSERT INTO config (chave, valor) VALUES ($1, $2)', ['renovacoes', json]); }
+const fmtAte = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às');
+async function verificarRenovacoes() {
+  const c = await cfg();
+  const hoje = L.agoraLocal().data;
+  const ren = await lerRenov();
+  let mudou = false;
+  const grupos = await db.all("SELECT grupo, MAX(data) AS ult FROM reservas WHERE tipo = 'fixo' AND status = 'confirmada' AND grupo IS NOT NULL GROUP BY grupo");
+  for (const g of grupos) {
+    if (ren[g.grupo] || g.ult > hoje) continue;
+    const rows = await db.all('SELECT * FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [g.grupo]);
+    const m0 = rows.find((r) => Number(r.valor_pix) > 0) || rows[0];
+    const vistos = new Set(); const itens = [];
+    for (const r of rows) { const it = { dia: L.diaSemana(r.data), inicio: r.inicio, fim: r.fim, quadras: r.quadras }; const k = JSON.stringify(it); if (!vistos.has(k)) { vistos.add(k); itens.push(it); } }
+    const [y, m] = g.ult.slice(0, 7).split('-').map(Number);
+    const mes = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+    let cot;
+    try { cot = L.cotarFixo(c, mes, itens, await reservasEntre(`${mes}-01`, `${mes}-31`), agoraISO()); } catch (e) { console.error('[renovação]', e.message); ren[g.grupo] = { erro: e.message }; mudou = true; continue; }
+    if (!cot.linhas.length) { ren[g.grupo] = { semDatas: true }; mudou = true; continue; }
+    const linhas = cot.linhas.sort((a, z) => a.data.localeCompare(z.data) || a.inicio.localeCompare(z.inicio));
+    const primeiro = Date.parse(`${linhas[0].data}T${linhas[0].inicio}:00-04:00`);
+    let expira = primeiro - 48 * 3600e3;
+    if (expira < Date.now() + 12 * 3600e3) expira = Math.min(primeiro - 2 * 3600e3, Date.now() + 24 * 3600e3);
+    const expiraISO = new Date(expira).toISOString();
+    const novo = uid(); const agora = agoraISO();
+    const resumo = cot.itens.map((it) => `${it.nomeDia} ${it.inicio}-${it.fim} (${it.quadras} quadra${it.quadras > 1 ? 's' : ''})`).join('; ');
+    let pix = {};
+    try {
+      pix = await mp.criarPix({ reservaId: novo, valor: cot.total, descricao: `Arena Kanoa - renovação do fixo ${mes.slice(5)}/${mes.slice(0, 4)}`, nome: m0.resp,
+        email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(expiraISO), notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
+    } catch (e) { console.error('[renovação pix]', e.message); continue; }
+    for (let i = 0; i < linhas.length; i++) {
+      const l = linhas[i]; const mestre = i === 0;
+      const valor = L.round2(((L.toMin(l.fim) - L.toMin(l.inicio)) / 60) * l.quadras * cot.valorHora);
+      await db.run(
+        `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, email, valor, valor_pix, status, origem,
+          mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num, grupo)
+         VALUES ($1,'fixo',$2,$3,$4,$5,NULL,$6,$7,NULL,$8,$9,'pendente','site',$10,$11,$12,$13,$14,$15,$16,$17)`,
+        [mestre ? novo : uid(), l.data, l.inicio, l.fim, l.quadras, m0.resp, m0.telefone, valor, mestre ? cot.total : 0, pix.id || null,
+          mestre ? (pix.copia || null) : null, mestre ? (pix.qrBase64 || null) : null, expiraISO, `Renovação do fixo ${mes.slice(5)}/${mes.slice(0, 4)}: ${resumo}`, agora, l.quadras_num, novo],
+      );
+    }
+    ren[g.grupo] = { novo, mes, expira: expiraISO }; mudou = true;
+    const mestre = await db.get('SELECT * FROM reservas WHERE id = $1', [novo]);
+    const novos = await db.all('SELECT * FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [novo]);
+    avisos.enviar(avisos.textoRenovacao(mestre, novos, `${BASE_PUB}/pagar/${novo}`, fmtAte(expiraISO))).catch(() => {});
+    console.log(`[renovação] fixo ${g.grupo} -> ${novo} (${mes})`);
+  }
+  // renovação vencida sem pagamento: avisa uma vez
+  const agora = agoraISO();
+  for (const [antigo, info] of Object.entries(ren)) {
+    if (!info.novo || info.fim) continue;
+    const mestre = await db.get('SELECT * FROM reservas WHERE id = $1', [info.novo]);
+    if (!mestre) { info.fim = 'sumiu'; mudou = true; continue; }
+    if (mestre.status === 'confirmada' || mestre.status === 'conflito') { info.fim = 'pago'; mudou = true; continue; }
+    if (mestre.status === 'cancelada' || (mestre.status === 'pendente' && !L.ativa(mestre, agora))) {
+      info.fim = 'expirou'; mudou = true;
+      const rows = await db.all('SELECT * FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [info.novo]);
+      if (rows.length) avisos.enviar(avisos.textoNaoRenovou(mestre, rows)).catch(() => {});
+    }
+  }
+  if (mudou) await salvarRenov(ren);
+}
+
 // ---------- criação de reserva pelo site ----------
 async function criarReservaSite(body, ip) {
   if (body.tipo === 'fixo') return criarFixoSite(body, ip);
   const c = await cfg();
+  if (body.tipo === 'evento') { const pr = L.promoDoDia(c, String(body.data || ''), body.espaco === 'quiosque' ? 'quiosque' : 'arena'); if (pr) return criarPromoSite(c, pr, body, ip); }
   const tipo = body.tipo === 'evento' ? 'evento' : 'quadra';
   const data = String(body.data || '');
   const nome = String(body.nome || '').trim().slice(0, 80);
@@ -404,6 +525,7 @@ async function rotear(req, res) {
   // acervo de fotos/vídeos e campanhas (ex.: /midia/fotos/quadra1.jpg, /promo/arenakanoa_fimdeano_01.jpg)
   if ((M === 'GET' || M === 'HEAD') && /^\/(midia|promo|img)(\/[\w-]+){0,2}\/[\w.-]+\.(jpg|png|mp4|json)$/.test(p)) return estatico(res, p.slice(1), req);
   if (M === 'GET' && p === '/saude') return send(res, 200, { ok: true });
+  if (M === 'GET' && /^\/pagar\/[\w-]{36}$/.test(p)) return estatico(res, 'index.html');
 
   // API pública
   if (M === 'GET' && p === '/api/config') {
@@ -437,10 +559,16 @@ async function rotear(req, res) {
       quadra: { dur, quadras, valorHora: L.valorHoraEm(c, q.data), valor: L.precoQuadra(c, quadras, dur, q.data), horarios: L.horariosQuadra(c, q.data, dur, quadras, rs, agora) },
       grade: L.gradeDoDia(c, L.ocupacaoDoDia(c, q.data, rs, agora)),
       totalQuadras: c.totalQuadras,
-      eventos: ['arena', 'quiosque'].map((esp) => {
+      eventos: await Promise.all(['arena', 'quiosque'].map(async (esp) => {
+        const pr = L.promoDoDia(c, q.data, esp);
+        if (pr) {
+          const todas = await reservasEntre(pr.datas[0], pr.datas[pr.datas.length - 1]);
+          const livre = pr.datas.every((d) => L.eventoDisponivel(c, d, esp, todas, agora));
+          return { espaco: esp, livre, valor: pr.valor, sinal: L.round2(pr.valor * (Number(c.sinalEventoPct) || 100) / 100), promo: { titulo: pr.titulo, descricao: pr.descricao, datas: pr.datas, valorDe: pr.valorDe || null } };
+        }
         const valor = L.precoEvento(c, q.data, esp);
         return { espaco: esp, livre: L.eventoDisponivel(c, q.data, esp, rs, agora), valor, sinal: L.round2(valor * (Number(c.sinalEventoPct) || 100) / 100) };
-      }),
+      })),
     });
   }
   if (M === 'POST' && p === '/api/fixo/cotar') {
@@ -469,7 +597,14 @@ async function rotear(req, res) {
     const rs = await reservasEntre(hoje, L.addDias(hoje, 120));
     const agora = agoraISO();
     const datas = [...new Set(rs.filter((r) => (r.tipo === 'evento' || (r.tipo === 'bloqueio' && r.espaco === 'tudo')) && L.ativa(r, agora)).map((r) => r.data))];
-    return send(res, 200, { atualizado: hoje, reservados: datas.sort() }, { 'Access-Control-Allow-Origin': SITE_ORIGIN === '*' ? '*' : SITE_ORIGIN });
+    const c = await cfg();
+    const promocoes = [];
+    for (const pr of (c.promocoes || [])) {
+      if (!Array.isArray(pr.datas) || !pr.datas.length || !pr.datas.every((d) => d >= hoje)) continue;
+      const livre = pr.datas.every((d) => L.eventoDisponivel(c, d, pr.espaco, rs, agora));
+      promocoes.push({ id: pr.id, titulo: pr.titulo, espaco: pr.espaco, datas: pr.datas, valor: pr.valor, valorDe: pr.valorDe || null, descricao: pr.descricao || '', livre });
+    }
+    return send(res, 200, { atualizado: hoje, reservados: datas.sort(), promocoes }, { 'Access-Control-Allow-Origin': SITE_ORIGIN === '*' ? '*' : SITE_ORIGIN });
   }
   if (M === 'GET' && p === '/api/export') {
     if (!EXPORT_TOKEN || q.token !== EXPORT_TOKEN) return erro(res, 403, 'Sem acesso.');
@@ -526,6 +661,7 @@ async function rotear(req, res) {
       avisos.setDestinos(lista);
       return send(res, 200, lista);
     }
+    if (M === 'POST' && p === '/admin/api/renovar-agora') { await exclusivo(verificarRenovacoes); return send(res, 200, await lerRenov()); }
     if (M === 'POST' && p === '/admin/api/teste-aviso') return send(res, 200, await avisos.enviar('✅ Teste de aviso da Arena Kanoa: os avisos de reserva vão chegar aqui no WhatsApp.'));
     if (M === 'GET' && p === '/admin/api/eu') return send(res, 200, { ...eu, modo: mp.modo() });
     if (M === 'GET' && p === '/admin/api/backup') {
@@ -631,7 +767,7 @@ async function rotear(req, res) {
     if (M === 'GET' && p === '/admin/api/config') return send(res, 200, c);
     if (M === 'PUT' && p === '/admin/api/config') {
       const b = await lerJSON(req);
-      const permitido = ['valorHora', 'reajustes', 'abre', 'fecha', 'holdMin', 'salarioMinimo', 'precos', 'sinalEventoPct', 'feriados', 'fixos', 'diasAntecedencia', 'diasAntecedenciaQuadra', 'valorHoraFixo', 'fixoDesde', 'duracoes'];
+      const permitido = ['valorHora', 'reajustes', 'abre', 'fecha', 'holdMin', 'salarioMinimo', 'precos', 'sinalEventoPct', 'feriados', 'fixos', 'diasAntecedencia', 'diasAntecedenciaQuadra', 'valorHoraFixo', 'fixoDesde', 'duracoes', 'promocoes'];
       const novo = { ...c };
       for (const k of permitido) if (k in b) novo[k] = b[k];
       await salvarCfg(novo);
@@ -667,6 +803,8 @@ async function main() {
       if (!res.headersSent) erro(res, status, e.status ? e.message : 'Erro interno. Tente novamente.');
     }
   }).listen(PORT, () => console.log(`Arena Kanoa reservas na porta ${PORT}`));
+  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message));
+  setTimeout(rodarRenov, 20e3); setInterval(rodarRenov, 10 * 60e3);
 }
 
 if (require.main === module) main();

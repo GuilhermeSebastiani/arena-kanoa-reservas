@@ -203,6 +203,14 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
         <div class="msg" id="c-msg"></div>
       </form>
     </div>
+    <div class="card">
+      <h2 style="margin-top:0">Promoções de evento</h2>
+      <p style="margin:0 0 10px">As datas aparecem no calendário do site e das reservas com a etiqueta <b>PROMOÇÃO</b>, e o PIX já sai com o preço da promoção. As datas de um pacote são reservadas juntas.</p>
+      <div id="pr-lista"></div>
+      <button type="button" class="btn" id="pr-add" style="background:#fff;color:inherit;border:1px solid #ccc">+ Nova promoção</button>
+      <div style="margin-top:10px"><button type="button" class="btn" id="pr-salvar">Salvar promoções</button></div>
+      <div class="msg" id="pr-msg"></div>
+    </div>
   </section>
 
   <section id="aba-usu" hidden>
@@ -287,7 +295,7 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   ['agenda','cal','nova','fixos','config','usu'].forEach((a) => $(`#aba-${a}`).hidden = a !== b.dataset.aba);
   if (b.dataset.aba === 'agenda') carregarAgenda();
   if (b.dataset.aba === 'cal') carregarCal();
-  if (b.dataset.aba === 'config') carregarCfg();
+  if (b.dataset.aba === 'config') { carregarCfg(); carregarPromos(); }
   if (b.dataset.aba === 'usu') { carregarUsu(); carregarAvisos(); }
   if (b.dataset.aba === 'fixos') carregarFixos();
 });
@@ -465,6 +473,40 @@ $('#f-cfg').onsubmit = async (e) => {
     await api('/admin/api/config', { method: 'PUT', body: JSON.stringify(body) });
     $('#c-msg').className = 'msg ok'; $('#c-msg').textContent = 'Configurações salvas.';
   } catch (er) { $('#c-msg').className = 'msg err'; $('#c-msg').textContent = er.message.includes('JSON') ? 'Os horários fixos têm um erro de formatação.' : er.message; }
+};
+
+
+// ---------- promoções ----------
+const brData = (iso) => iso.split('-').reverse().join('/');
+const isoData = (br) => { const m = String(br).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null; };
+function prLinha(p) {
+  const el = document.createElement('div'); el.className = 'pr-l';
+  el.style.cssText = 'border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;display:grid;gap:6px';
+  el.innerHTML = `<div style="display:grid;grid-template-columns:2fr 1fr auto;gap:6px"><input class="pr-t" placeholder="Título (ex.: Pacote Natal)"><select class="pr-e"><option value="arena">Arena Completa</option><option value="quiosque">Quiosque</option></select><button type="button" class="pr-x" style="border:0;background:none;font-size:20px;cursor:pointer" aria-label="Remover">×</button></div>
+    <input class="pr-d" placeholder="Datas, ex.: 24/12/2026, 25/12/2026">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input class="pr-v" type="number" step="0.01" placeholder="Preço da promoção (pacote)"><input class="pr-de" type="number" step="0.01" placeholder="Preço normal (riscado)"></div>
+    <textarea class="pr-desc" rows="2" placeholder="Descrição que aparece no site"></textarea>`;
+  el.querySelector('.pr-t').value = p.titulo || ''; el.querySelector('.pr-e').value = p.espaco || 'arena';
+  el.querySelector('.pr-d').value = (p.datas || []).map(brData).join(', '); el.querySelector('.pr-v').value = p.valor || '';
+  el.querySelector('.pr-de').value = p.valorDe || ''; el.querySelector('.pr-desc').value = p.descricao || '';
+  el.dataset.id = p.id || ('promo-' + Date.now().toString(36));
+  el.querySelector('.pr-x').onclick = () => el.remove();
+  $('#pr-lista').appendChild(el);
+}
+async function carregarPromos() { const c = await api('/admin/api/config'); $('#pr-lista').innerHTML = ''; (c.promocoes || []).forEach(prLinha); }
+$('#pr-add').onclick = () => prLinha({});
+$('#pr-salvar').onclick = async () => {
+  const m = $('#pr-msg');
+  try {
+    const promocoes = [...document.querySelectorAll('.pr-l')].map((el) => {
+      const datas = el.querySelector('.pr-d').value.split(/[,;\s]+/).filter(Boolean).map(isoData);
+      if (!datas.length || datas.some((d) => !d)) throw new Error('Confira as datas (formato 24/12/2026).');
+      const valor = Number(el.querySelector('.pr-v').value); if (!(valor > 0)) throw new Error('Informe o preço da promoção.');
+      return { id: el.dataset.id, titulo: el.querySelector('.pr-t').value.trim() || 'Promoção', espaco: el.querySelector('.pr-e').value, datas: datas.sort(), valor, valorDe: Number(el.querySelector('.pr-de').value) || null, descricao: el.querySelector('.pr-desc').value.trim() };
+    });
+    await api('/admin/api/config', { method: 'PUT', body: JSON.stringify({ promocoes }) });
+    m.className = 'msg ok'; m.textContent = `Salvo: ${promocoes.length} promoção(ões).`;
+  } catch (e) { m.className = 'msg err'; m.textContent = e.message; }
 };
 
 // ---------- fixos ----------
