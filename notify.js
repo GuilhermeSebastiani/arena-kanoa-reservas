@@ -115,4 +115,16 @@ function textoSaldo(r, restante, link) {
   if (n) linhas.push(`👉 Mandar pro cliente: https://wa.me/${n}?text=${encodeURIComponent(msg)}`);
   return linhas.join('\n');
 }
-module.exports = { textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
+function textoEstorno(r, tipo, valor) {
+  const quadra = r.tipo === 'quadra';
+  const onde = quadra ? `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : r.quadras + ' quadra(s)'} · ${dataBR(r.data)} · ${r.inicio} às ${r.fim}`
+    : r.tipo === 'fixo' ? `Fixo mensal · a partir de ${dataBR(r.data)}` : `${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${r.datasTxt || dataBR(r.data)}`;
+  const cab = tipo === 'parcial' ? `↩️ *Devolução parcial de ${brl(valor)}* no Mercado Pago (a reserva continua)`
+    : tipo === 'saldo' ? `↩️ *PIX do restante devolvido* (${brl(valor)}): o evento continua, mas falta receber`
+    : tipo === 'charged_back' ? '⚠️ *PIX contestado no banco!* Reserva cancelada e horário liberado'
+    : '↩️ *PIX devolvido no Mercado Pago:* reserva cancelada e horário liberado';
+  const linhas = [cab, onde, `${r.resp} · ${r.telefone}`];
+  const wa = linkCliente(r.telefone); if (wa) linhas.push(`👉 Chamar no WhatsApp: ${wa}`);
+  return linhas.join('\n');
+}
+module.exports = { textoEstorno, textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };

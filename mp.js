@@ -2,7 +2,7 @@
 const crypto = require('node:crypto');
 
 const TOKEN = () => { const t = (process.env.MP_ACCESS_TOKEN || '').trim(); return t.length > 10 ? t : ''; };
-const API = 'https://api.mercadopago.com';
+const API = process.env.MP_API_URL || 'https://api.mercadopago.com';
 // modo: 'mp' (Mercado Pago com confirmação automática), 'manual' (PIX na chave da Arena, confirmado no painel)
 // ou 'teste' (só local ou com MODO_TESTE=1: PIX simulado)
 function modo() {
@@ -82,7 +82,7 @@ async function consultar(paymentId) {
   });
   if (!r.ok) throw new Error(`Mercado Pago: HTTP ${r.status}`);
   const j = await r.json();
-  return { id: String(j.id), status: j.status, ref: j.external_reference, valor: j.transaction_amount, pagoEm: j.date_approved };
+  return { id: String(j.id), status: j.status, ref: j.external_reference, valor: j.transaction_amount, pagoEm: j.date_approved, devolvido: Number(j.transaction_amount_refunded) || 0 };
 }
 
 // Valida o cabeçalho x-signature do webhook (quando MP_WEBHOOK_SECRET está configurado)

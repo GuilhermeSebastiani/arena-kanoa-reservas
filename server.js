@@ -145,6 +145,67 @@ async function aplicarPagamento(r, pg) {
   });
 }
 
+// ---------- PIX devolvido (estornado) no Mercado Pago ----------
+const ESTORNO = ['refunded', 'charged_back'];
+const MP_EU = { nome: 'Mercado Pago' };
+async function aplicarEstorno(r, pg) {
+  if (!pg || !r || r.mp_payment_id !== pg.id) return;
+  return exclusivo(async () => {
+    const atual = await db.get('SELECT * FROM reservas WHERE id = $1', [r.id]);
+    if (!atual) return;
+    if (ESTORNO.includes(pg.status)) {
+      if (!['confirmada', 'conflito'].includes(atual.status)) return;
+      const nota = pg.status === 'charged_back' ? 'PIX contestado no banco (chargeback): reserva cancelada' : 'PIX devolvido no Mercado Pago: reserva cancelada';
+      const ids = atual.grupo ? (await db.all('SELECT id FROM reservas WHERE grupo = $1', [atual.grupo])).map((x) => x.id) : [atual.id];
+      for (const id of ids) {
+        const x = await db.get('SELECT obs FROM reservas WHERE id = $1', [id]);
+        await db.run("UPDATE reservas SET status = 'cancelada', obs = $1 WHERE id = $2", [x && x.obs ? `${x.obs} | ${nota}` : nota, id]);
+        await registrar(id, MP_EU, pg.status === 'charged_back' ? 'PIX contestado: reserva cancelada e horário liberado' : 'PIX devolvido: reserva cancelada e horário liberado');
+      }
+      console.log(`[estorno] reserva ${atual.id} cancelada (${pg.status})`);
+      const final = await resumoGrupo(await db.get('SELECT * FROM reservas WHERE id = $1', [atual.id]));
+      avisos.enviar(avisos.textoEstorno(final, pg.status, pg.valor)).catch(() => {});
+    } else if (pg.status === 'approved' && pg.devolvido > 0 && !(atual.historico || '').includes(`devolução parcial de ${reais(pg.devolvido)}`)) {
+      // devolução de parte do valor: a reserva continua, só registra e avisa
+      await registrar(atual.id, MP_EU, `devolução parcial de ${reais(pg.devolvido)} (reserva mantida)`);
+      avisos.enviar(avisos.textoEstorno(await resumoGrupo(atual), 'parcial', pg.devolvido)).catch(() => {});
+    }
+  });
+}
+async function aplicarEstornoSaldo(evId, pg) {
+  return exclusivo(async () => {
+    const sal = await lerSaldos();
+    const s = sal[evId];
+    if (!s || s.status !== 'pago' || !ESTORNO.includes(pg.status)) return;
+    s.status = 'estornado'; await salvarSaldos(sal);
+    const ev = await db.get('SELECT * FROM reservas WHERE id = $1', [evId]);
+    if (!ev) return;
+    await db.run('UPDATE reservas SET valor_pix = $1 WHERE id = $2', [L.round2(Math.max(0, Number(ev.valor_pix) - Number(s.valor))), evId]);
+    await registrar(evId, MP_EU, `PIX do restante (${reais(s.valor)}) devolvido: evento mantido, falta receber`);
+    avisos.enviar(avisos.textoEstorno(await resumoGrupo(ev), 'saldo', s.valor)).catch(() => {});
+  });
+}
+// confere de tempos em tempos as reservas pagas pelo site que ainda vão acontecer (pega devoluções sem aviso do MP)
+async function verificarEstornos() {
+  if (mp.modo() !== 'mp') return;
+  const hoje = L.agoraLocal().data;
+  const rs = await db.all("SELECT * FROM reservas WHERE origem = 'site' AND status IN ('confirmada', 'conflito') AND data >= $1 AND mp_payment_id IS NOT NULL AND (grupo IS NULL OR grupo = id)", [hoje]);
+  const limite = Date.now() - 30 * 60e3;
+  for (const r of rs) {
+    if (r.checado_em && Date.parse(r.checado_em) > limite) continue;
+    await db.run('UPDATE reservas SET checado_em = $1 WHERE id = $2', [agoraISO(), r.id]);
+    try { const pg = await mp.consultar(r.mp_payment_id); if (pg && pg.ref === r.id) await aplicarEstorno(r, pg); } catch (e) { console.error('[estorno consulta]', e.message); }
+  }
+  const sal = await lerSaldos();
+  for (const [evId, s] of Object.entries(sal)) {
+    if (s.status !== 'pago' || !s.pixId || (s.checado && Date.parse(s.checado) > limite)) continue;
+    const ev = await db.get('SELECT data FROM reservas WHERE id = $1', [evId]);
+    if (!ev || ev.data < hoje) continue;
+    try { const pg = await mp.consultar(s.pixId); if (pg) await aplicarEstornoSaldo(evId, pg); } catch (e) { console.error('[estorno saldo]', e.message); }
+    const s2 = await lerSaldos(); if (s2[evId]) { s2[evId].checado = agoraISO(); await salvarSaldos(s2); }
+  }
+}
+
 async function checarNoMP(r) {
   if (!r.mp_payment_id || r.status !== 'pendente') return r;
   const ultima = r.checado_em ? Date.parse(r.checado_em) : 0;
@@ -719,9 +780,10 @@ async function rotear(req, res) {
       const pg = await mp.consultar(String(id));
       if (pg && pg.ref && String(pg.ref).startsWith('saldo-')) {
         if (pg.status === 'approved') await aplicarSaldo(String(pg.ref).slice(6), pg.pagoEm);
+        else if (ESTORNO.includes(pg.status)) await aplicarEstornoSaldo(String(pg.ref).slice(6), pg);
       } else if (pg && pg.ref) {
         const r = await db.get('SELECT * FROM reservas WHERE id = $1', [pg.ref]);
-        if (r && r.mp_payment_id === pg.id) await aplicarPagamento(r, pg);
+        if (r && r.mp_payment_id === pg.id) { await aplicarPagamento(r, pg); await aplicarEstorno(r, pg); }
       }
     } catch (e) { console.error('[webhook]', e.message); return erro(res, 500, 'falha ao consultar'); }
     return send(res, 200, { ok: true });
@@ -931,7 +993,7 @@ async function main() {
       if (!res.headersSent) { if (e.codigo) send(res, status, { erro: e.message, codigo: e.codigo }); else erro(res, status, e.status ? e.message : 'Erro interno. Tente novamente.'); }
     }
   }).listen(PORT, () => console.log(`Arena Kanoa reservas na porta ${PORT}`));
-  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message)).then(() => exclusivo(verificarSaldos)).catch((e) => console.error('[saldo]', e.message));
+  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message)).then(() => exclusivo(verificarSaldos)).catch((e) => console.error('[saldo]', e.message)).then(() => verificarEstornos()).catch((e) => console.error('[saldo]', e.message));
   setTimeout(rodarRenov, 20e3); setInterval(rodarRenov, 10 * 60e3);
 }
 
