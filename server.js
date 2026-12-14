@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const L = require('./logic');
 const mp = require('./mp');
+const avisos = require('./notify');
 const { open } = require('./db');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -75,6 +76,12 @@ function limitado(ip, max = 12, janelaMs = 3600e3) {
 }
 const ipDe = (req) => (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 
+// ---------- avisos (WhatsApp) ----------
+async function lerAvisos() {
+  const row = await db.get('SELECT valor FROM config WHERE chave = $1', ['avisos']);
+  try { return row ? JSON.parse(row.valor) : []; } catch { return []; }
+}
+
 // ---------- config ----------
 async function cfg() {
   const row = await db.get('SELECT valor FROM config WHERE chave = $1', ['arena']);
@@ -125,7 +132,9 @@ async function aplicarPagamento(r, pg) {
     const obs = livre ? atual.obs : `${atual.obs ? atual.obs + ' | ' : ''}PIX pago depois do prazo e o horário já tinha sido ocupado: devolver ou remarcar.`;
     await db.run('UPDATE reservas SET status = $1, pago_em = $2, obs = $3, quadras_num = $4 WHERE id = $5', [status, pg.pagoEm || agora, obs, quadrasNum || null, atual.id]);
     console.log(`[pagamento] reserva ${atual.id} -> ${status}`);
-    return db.get('SELECT * FROM reservas WHERE id = $1', [atual.id]);
+    const final = await db.get('SELECT * FROM reservas WHERE id = $1', [atual.id]);
+    if (final && final.origem === 'site') avisos.avisarReserva(final, status === 'conflito' ? 'conflito' : 'pago');
+    return final;
   });
 }
 
@@ -213,6 +222,7 @@ async function criarReservaSite(body, ip) {
       [r.id, r.tipo, r.data, r.inicio || null, r.fim || null, r.quadras || 0, r.espaco || null, r.resp, r.telefone, r.email || null,
         r.valor, r.valor_pix, r.status, r.origem, r.mp_payment_id, r.pix_copia || null, r.pix_qr || null, r.expira_em, r.obs || null, r.criado, r.quadras_num || null],
     );
+    if (mp.modo() === 'manual') avisos.avisarReserva(r, 'aguardando');
     return { ...publica(r), teste: pix.teste };
   });
 }
@@ -427,6 +437,17 @@ async function rotear(req, res) {
   if (p.startsWith('/admin/api/')) {
     const eu = await usuarioDaSessao(req);
     if (!eu) return erro(res, 401, 'Faça login.');
+    if (M === 'GET' && p === '/admin/api/avisos') return send(res, 200, await lerAvisos());
+    if (M === 'PUT' && p === '/admin/api/avisos') {
+      const b = await lerJSON(req);
+      const lista = (Array.isArray(b.lista) ? b.lista : []).slice(0, 10).map((d) => ({ nome: String(d.nome || '').slice(0, 40), fone: avisos.normFone(d.fone), chave: String(d.chave || '').trim().slice(0, 40) })).filter((d) => d.fone.length >= 12 && d.chave);
+      const json = JSON.stringify(lista);
+      const r = await db.run('UPDATE config SET valor = $1 WHERE chave = $2', [json, 'avisos']);
+      if (!r.changes) await db.run('INSERT INTO config (chave, valor) VALUES ($1, $2)', ['avisos', json]);
+      avisos.setDestinos(lista);
+      return send(res, 200, lista);
+    }
+    if (M === 'POST' && p === '/admin/api/teste-aviso') return send(res, 200, await avisos.enviar('✅ Teste de aviso da Arena Kanoa: os avisos de reserva vão chegar aqui no WhatsApp.'));
     if (M === 'GET' && p === '/admin/api/eu') return send(res, 200, { ...eu, modo: mp.modo() });
     if (M === 'GET' && p === '/admin/api/backup') {
       const dados = { gerado: agoraISO(), reservas: await db.all('SELECT * FROM reservas ORDER BY data, inicio'), usuarios: await db.all('SELECT * FROM usuarios'), config: await db.all('SELECT * FROM config') };
@@ -550,7 +571,8 @@ async function main() {
     await criarUsuario(process.env.ADMIN_USER, process.env.ADMIN_USER, process.env.ADMIN_PASSWORD);
     console.log(`[usuarios] primeiro usuário criado: ${normLogin(process.env.ADMIN_USER)}`);
   }
-  console.log(`[db] ${db.kind} | pagamento: ${mp.modo()}`);
+  avisos.setDestinos(await lerAvisos());
+  console.log(`[db] ${db.kind} | pagamento: ${mp.modo()} | avisos WhatsApp: ${avisos.destinos().length}`);
   http.createServer(async (req, res) => {
     try { await rotear(req, res); } catch (e) {
       const status = e.status || 500;

@@ -206,6 +206,13 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   </section>
 
   <section id="aba-usu" hidden>
+    <div class="card"><h2 style="margin-top:0">Avisos no WhatsApp</h2>
+      <p style="margin:0 0 10px">Quando alguém reserva pelo site, chega uma mensagem no WhatsApp de quem está aqui. Para ativar o seu número (uma vez só):</p>
+      <ol style="margin:0 0 12px;padding-left:20px;line-height:1.6"><li>Salve o contato <b>+34 610 39 84 97</b> (qualquer nome, ex.: "Avisos Arena").</li><li>Mande para ele no WhatsApp: <b>I allow callmebot to send me messages</b></li><li>Ele responde com uma <b>apikey</b> (um número). Cole abaixo e salve.</li></ol>
+      <div id="av-lista"></div>
+      <button type="button" class="btn" id="av-add" style="background:#fff;color:inherit;border:1px solid #ccc">+ Adicionar pessoa</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn" id="av-salvar">Salvar</button><button class="btn" type="button" id="teste-aviso">Mandar aviso de teste</button></div>
+      <div class="msg" id="aviso-msg"></div></div>
     <div class="card"><h2 style="margin-top:0">Cópia de segurança</h2><p style="margin:0 0 12px">Baixa todas as reservas, usuários e configurações num arquivo. Faça uma vez por semana e guarde no computador ou no Drive.</p><a class="btn" href="/admin/api/backup" download>Baixar backup</a></div>
     <div class="card"><h2 style="margin-top:0">Quem acessa o painel</h2><div id="usu-lista"></div></div>
     <div class="card">
@@ -257,6 +264,22 @@ $('#f-login').onsubmit = async (e) => {
   try { await api('/admin/login', { method: 'POST', body: JSON.stringify({ usuario: $('#usuario').value, senha: $('#senha').value }) }); $('#senha').value = ''; abrir(); }
   catch (er) { $('#login-erro').textContent = er.message; }
 };
+function avLinha(d){ const el=document.createElement('div'); el.className='av-l'; el.style.cssText='display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-bottom:8px';
+  el.innerHTML='<input placeholder="Nome" class="av-n"><input placeholder="WhatsApp com DDD" inputmode="tel" class="av-f"><input placeholder="apikey" inputmode="numeric" class="av-k"><button type="button" aria-label="Remover" style="border:0;background:none;font-size:20px;cursor:pointer">×</button>';
+  el.querySelector('.av-n').value=d.nome||''; el.querySelector('.av-f').value=d.fone||''; el.querySelector('.av-k').value=d.chave||'';
+  el.querySelector('button').onclick=()=>el.remove(); $('#av-lista').appendChild(el); }
+async function carregarAvisos(){ try{ const l=await api('/admin/api/avisos'); $('#av-lista').innerHTML=''; (l.length?l:[{}]).forEach(avLinha);}catch(e){} }
+$('#av-add').onclick=()=>avLinha({});
+$('#av-salvar').onclick=async()=>{ const m=$('#aviso-msg'); const lista=[...document.querySelectorAll('.av-l')].map(el=>({nome:el.querySelector('.av-n').value,fone:el.querySelector('.av-f').value,chave:el.querySelector('.av-k').value}));
+  try{ const r=await api('/admin/api/avisos',{method:'PUT',body:JSON.stringify({lista})}); m.className='msg ok'; m.textContent=`Salvo: ${r.length} pessoa(s) recebendo avisos.`; $('#av-lista').innerHTML=''; (r.length?r:[{}]).forEach(avLinha);}catch(e){m.className='msg err';m.textContent=e.message} };
+
+$('#teste-aviso').onclick = async () => {
+  const m = $('#aviso-msg'); m.className = 'msg'; m.textContent = 'Enviando...';
+  try { const r = await api('/admin/api/teste-aviso', { method: 'POST', body: '{}' });
+    if (r.enviados) { m.className = 'msg ok'; m.textContent = `Aviso enviado para ${r.enviados} WhatsApp(s). Confira no celular.`; }
+    else { m.className = 'msg err'; m.textContent = r.motivo ? 'Ainda não tem nenhum número cadastrado para receber avisos.' : 'Não consegui enviar. Confira o número e a chave.'; }
+  } catch (e) { m.className = 'msg err'; m.textContent = e.message; }
+};
 $('#sair').onclick = async () => { await fetch('/admin/logout', { method: 'POST' }); mostrarLogin(); };
 
 document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
@@ -265,7 +288,7 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   if (b.dataset.aba === 'agenda') carregarAgenda();
   if (b.dataset.aba === 'cal') carregarCal();
   if (b.dataset.aba === 'config') carregarCfg();
-  if (b.dataset.aba === 'usu') carregarUsu();
+  if (b.dataset.aba === 'usu') { carregarUsu(); carregarAvisos(); }
   if (b.dataset.aba === 'fixos') carregarFixos();
 });
 

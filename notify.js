@@ -1,0 +1,61 @@
+// Avisos no WhatsApp (CallMeBot). Configure em NOTIFY_WHATSAPP: "5567999711303:CHAVE,5567996535463:CHAVE2"
+const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+let extras = [];
+function normFone(f) { let n = String(f || '').replace(/\D/g, ''); if (n.length === 10 || n.length === 11) n = '55' + n; return n; }
+function setDestinos(lista) { extras = (Array.isArray(lista) ? lista : []).map((d) => ({ fone: normFone(d.fone), chave: String(d.chave || '').trim() })); }
+function destinos() {
+  const env = String(process.env.NOTIFY_WHATSAPP || '').split(',').map((s) => s.trim()).filter(Boolean)
+    .map((s) => { const [fone, chave] = s.split(':'); return { fone: normFone(fone), chave: (chave || '').trim() }; });
+  return [...env, ...extras].filter((d) => d.fone.length >= 12 && d.chave);
+}
+function brl(v) { return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+function dataBR(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  const dia = DIAS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return `${dia} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+}
+function linkCliente(tel) {
+  let n = String(tel || '').replace(/\D/g, '');
+  if (n.length === 10 || n.length === 11) n = '55' + n;
+  return n ? `https://wa.me/${n}` : '';
+}
+function texto(r, motivo) {
+  const quadra = r.tipo === 'quadra';
+  const cab = motivo === 'conflito' ? '⚠️ *PIX pago fora do prazo e o horário já estava ocupado!* Devolver ou remarcar.'
+    : motivo === 'aguardando' ? (quadra ? '🎾 *Nova reserva de quadra* (aguardando PIX)' : '🎉 *Nova reserva de evento* (aguardando PIX)')
+    : (quadra ? '🎾 *Nova reserva de quadra!*' : '🎉 *Nova reserva de evento!*');
+  const linhas = [cab];
+  if (quadra) {
+    const qs = r.quadras_num ? `Quadra ${String(r.quadras_num).replace(',', ' e ')}` : `${r.quadras} quadra(s)`;
+    linhas.push(`${qs} · ${dataBR(r.data)} · ${r.inicio} às ${r.fim}`);
+  } else {
+    linhas.push(`${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${dataBR(r.data)}`);
+  }
+  linhas.push(`${r.resp} · ${r.telefone}`);
+  const pago = motivo === 'aguardando' ? 'PIX pendente' : 'PIX pago ✅';
+  if (!quadra && r.valor_pix && r.valor_pix < r.valor) linhas.push(`Total ${brl(r.valor)} · sinal ${brl(r.valor_pix)} · ${pago}`);
+  else linhas.push(`${brl(r.valor)} · ${pago}`);
+  if (r.obs) linhas.push(`📝 ${String(r.obs).slice(0, 300)}`);
+  const wa = linkCliente(r.telefone);
+  if (wa) linhas.push(`👉 Chamar no WhatsApp: ${wa}`);
+  return linhas.join('\n');
+}
+async function enviar(msg) {
+  const ds = destinos();
+  if (!ds.length) return { enviados: 0, motivo: 'NOTIFY_WHATSAPP não configurado' };
+  let ok = 0; const erros = [];
+  for (const d of ds) {
+    const url = `https://api.callmebot.com/whatsapp.php?phone=%2B${d.fone}&text=${encodeURIComponent(msg)}&apikey=${encodeURIComponent(d.chave)}`;
+    try {
+      const resp = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const body = await resp.text();
+      if (resp.ok && !/error|invalid/i.test(body.slice(0, 300))) ok++; else erros.push(`${d.fone.slice(-4)}: ${resp.status}`);
+    } catch (e) { erros.push(`${d.fone.slice(-4)}: ${e.message}`); }
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  if (erros.length) console.error('[aviso whatsapp]', erros.join(' | '));
+  return { enviados: ok, erros };
+}
+// não trava a reserva: dispara e segue
+function avisarReserva(r, motivo) { enviar(texto(r, motivo)).catch((e) => console.error('[aviso whatsapp]', e.message)); }
+module.exports = { avisarReserva, enviar, texto, destinos, setDestinos, normFone };
