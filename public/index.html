@@ -1176,6 +1176,7 @@ $('#btn-pix').onclick = async () => {
   try {
     const r = await api('/api/reservas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     guarda.set(r.id);
+    try { localStorage.setItem('ak-nome', JSON.stringify({ id: r.id, nome: body.nome })); } catch {}
     mostrarPix(r);
   } catch (e) {
     if (e.codigo === 'esporte_aviso') { btn.disabled = false; renderResumo(); const sim = await modalAv('⚽', 'Atenção', e.message, [{ txt: 'Sim, quero alugar', cls: 'sim', v: true }, { txt: 'Escolher outro horário', cls: 'nao', v: false }]); if (sim) { st.esOk = `${st.data}|${st.inicio}|${st.dur}|${st.quadras}|${st.esporte}`; $('#btn-pix').click(); } return; }
@@ -1249,11 +1250,16 @@ $('#btn-simular').onclick = async () => {
 // WhatsApp dos donos (tela do PIX e reserva confirmada)
 const DONOS = [['Juliana', '67998158150'], ['Jussara', '67996535463'], ['Tiago', '67998471313'], ['Guilherme', '67999711303']];
 const ICONE_ZAP = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.6-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
+function nomeDaReserva(r) {
+  let n = '';
+  try { const g = JSON.parse(localStorage.getItem('ak-nome') || 'null'); if (g && g.id === r.id) n = g.nome; } catch {}
+  return n || r.resp || ($('#nome') && $('#nome').value.trim()) || '';
+}
 function contatos(r, pago) {
   const [y, m, d] = (r.data || '').split('-');
   if (r.tipo === 'fixo') r = { ...r, tipo: 'fixo-m' };
   const oque = r.tipo === 'fixo-m' ? 'fixo mensal, começando' : r.tipo === 'evento' ? `evento (${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'})` : `quadra${r.inicio ? ` das ${r.inicio} às ${r.fim}` : ''}`;
-  const msg = encodeURIComponent(`Olá! Fiz uma reserva pelo site: ${oque} no dia ${d}/${m}/${y}, em nome de ${r.resp || ''}.${pago ? '' : ' Segue o comprovante do PIX.'}`);
+  const msg = encodeURIComponent(`Olá! Fiz uma reserva pelo site: ${oque} no dia ${d}/${m}/${y}, em nome de ${nomeDaReserva(r)}.${pago ? '' : ' Segue o comprovante do PIX.'}`);
   const fmt = (t) => `(${t.slice(0, 2)}) ${t.slice(2, 7)}-${t.slice(7)}`;
   return `<h4>${pago ? 'Fale com a gente' : 'Já pagou? Mande o comprovante'}</h4>
     <p>${pago ? 'Dúvidas ou algum detalhe para combinar? Chame um de nós no WhatsApp.' : 'Se quiser, mande o comprovante para um de nós no WhatsApp. Também tiramos dúvidas por lá.'}</p>

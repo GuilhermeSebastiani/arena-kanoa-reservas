@@ -659,7 +659,7 @@ async function rotear(req, res) {
     r = await checarNoMP(r);
     if (r.status === 'pendente' && !L.ativa(r, agoraISO())) r = { ...r, status: 'expirada' };
     const out = await publicaFixo(r);
-    delete out.resp;
+    out.resp = String(r.resp || '').trim().split(/\s+/)[0] || undefined; // só o primeiro nome (mensagem do WhatsApp)
     return send(res, 200, out);
   }
   if (M === 'GET' && p === '/api/agenda') {
