@@ -38,7 +38,7 @@ async function lerJSON(req) {
   try { return JSON.parse(raw); } catch { throw Object.assign(new Error('JSON inválido'), { status: 400 }); }
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.css': 'text/css', '.js': 'text/javascript', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.json': 'application/json; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.css': 'text/css', '.js': 'text/javascript', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json' };
 function estatico(res, arquivo, req) {
   const p = path.join(__dirname, 'public', arquivo);
   if (!p.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return send(res, 404, 'Não encontrado');
@@ -596,6 +596,8 @@ async function rotear(req, res) {
   // páginas
   if (M === 'GET' && (p === '/' || p === '/index.html')) return estatico(res, 'index.html');
   if (M === 'GET' && (p === '/admin' || p === '/admin/')) return estatico(res, 'admin.html');
+  if (M === 'GET' && p === '/admin.webmanifest') return estatico(res, 'admin.webmanifest');
+  if (M === 'GET' && p === '/admin-sw.js') return estatico(res, 'admin-sw.js');
   if (M === 'GET' && /^\/[\w.-]+\.(png|jpg|svg|ico)$/.test(p)) return estatico(res, p.slice(1));
   // acervo de fotos/vídeos e campanhas (ex.: /midia/fotos/quadra1.jpg, /promo/arenakanoa_fimdeano_01.jpg)
   if ((M === 'GET' || M === 'HEAD') && /^\/(midia|promo|img)(\/[\w-]+){0,2}\/[\w.-]+\.(jpg|png|mp4|json)$/.test(p)) return estatico(res, p.slice(1), req);

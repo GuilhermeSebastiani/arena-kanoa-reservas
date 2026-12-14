@@ -6,6 +6,13 @@
 <title>Painel · Arena Kanoa</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/logo.png">
+<link rel="manifest" href="/admin.webmanifest">
+<link rel="apple-touch-icon" href="/img/admin/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ADMIN ARENA">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#1E1712">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--sand:#F4E4C8;--paper:#FBF6EC;--ink:#2B2116;--muted:#6E5E4C;--line:#E2D2B4;--sea:#1E5BB8;--sun:#FF6A13;--white:#fff;--red:#C62828;--ok:#1F8A4C;
@@ -84,6 +91,16 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .item .por{color:#9A4A10;font-weight:800}
 .item .hist{list-style:none;margin:4px 0 0;padding:0;font-size:12px;color:#7a6f60}
 .item .hist li{text-decoration:none}
+.inst{margin-left:12px;background:#F46A18;color:#fff;border:0;border-radius:99px;padding:6px 12px;font:800 13px var(--body,system-ui);cursor:pointer}
+.inst-modal{position:fixed;inset:0;background:rgba(20,14,8,.6);z-index:90;display:flex;align-items:flex-end;justify-content:center}
+.inst-modal[hidden]{display:none}
+.inst-modal .box{background:#FBF6EC;border-radius:20px 20px 0 0;max-width:480px;width:100%;padding:22px 20px 28px;text-align:left}
+.inst-modal h3{margin:0 0 4px;font:900 20px Archivo,system-ui}
+.inst-modal ol{margin:12px 0 16px;padding-left:22px;line-height:1.6}
+.inst-modal .ic{display:flex;gap:12px;align-items:center}
+.inst-modal .ic img{width:56px;height:56px;border-radius:13px}
+.inst-modal .fechar{width:100%;border:0;border-radius:99px;padding:13px;background:#1E1712;color:#fff;font-weight:800;font-size:15px}
+.inst-modal .alerta{background:#FDE7D8;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
 </style>
 </head>
 <body>
@@ -95,7 +112,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 </div>
 
 <div id="app" hidden>
-<header><div class="wrap"><img src="/logo.png" alt=""><b>Reservas</b><span id="eu-nome" style="margin-left:auto;font-size:14px;opacity:.8"></span><button id="sair" style="margin-left:10px">Sair</button></div></header>
+<header><div class="wrap"><img src="/logo.png" alt=""><b>Reservas</b><button id="instalar" class="inst" hidden>📲 Instalar app</button><span id="eu-nome" style="margin-left:auto;font-size:14px;opacity:.8"></span><button id="sair" style="margin-left:10px">Sair</button></div></header>
 <div class="wrap">
   <nav>
     <button data-aba="agenda" aria-pressed="true">Agenda</button>
@@ -579,6 +596,35 @@ $('#f-senha').onsubmit = async (e) => {
 };
 
 abrir();
+</script>
+<div class="inst-modal" id="inst-modal" hidden><div class="box">
+  <div class="ic"><img src="/img/admin/apple-touch-icon.png" alt=""><div><h3>ADMIN ARENA</h3><small>Painel no celular, como um app</small></div></div>
+  <div id="inst-passos"></div>
+  <button class="fechar" id="inst-fechar">Entendi</button>
+</div></div>
+<script>
+// ---- app ADMIN ARENA (instalar na tela de início)
+(() => {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const inApp = /Instagram|FBAN|FBAV|GSA\/|CriOS|FxiOS|EdgiOS/.test(ua);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/admin-sw.js', { scope: '/admin' }).catch(() => {});
+  const bt = document.getElementById('instalar');
+  let evento = null;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); evento = e; if (!instalado) bt.hidden = false; });
+  if (!instalado && (ios || /Android/.test(ua))) bt.hidden = false;
+  const modal = document.getElementById('inst-modal');
+  document.getElementById('inst-fechar').onclick = () => modal.hidden = true;
+  bt.onclick = async () => {
+    if (evento) { evento.prompt(); const r = await evento.userChoice; if (r.outcome === 'accepted') bt.hidden = true; evento = null; return; }
+    const passos = ios
+      ? `<ol><li>Toque nos <b>3 pontinhos</b> ou no botão <b>Compartilhar</b> do Safari</li><li>Toque em <b>Compartilhar</b> e depois em <b>Ver mais</b>, se aparecer</li><li>Escolha <b>Adicionar à Tela de Início</b></li><li>Confirme o nome <b>ADMIN ARENA</b> e toque em <b>Adicionar</b></li></ol>${inApp ? '<div class="alerta">Abra este endereço no <b>Safari</b>: no Google, Chrome ou Instagram não dá para instalar no iPhone.</div>' : ''}`
+      : `<ol><li>Toque nos <b>3 pontinhos</b> do Chrome, no canto de cima</li><li>Escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b></li><li>Confirme <b>ADMIN ARENA</b></li></ol>`;
+    document.getElementById('inst-passos').innerHTML = passos;
+    modal.hidden = false;
+  };
+})();
 </script>
 </body>
 </html>
