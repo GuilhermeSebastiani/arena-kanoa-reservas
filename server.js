@@ -912,6 +912,16 @@ async function main() {
     await criarUsuario(process.env.ADMIN_USER, process.env.ADMIN_USER, process.env.ADMIN_PASSWORD);
     console.log(`[usuarios] primeiro usuário criado: ${normLogin(process.env.ADMIN_USER)}`);
   }
+  // uma vez só: reservas antigas feitas pelo painel (quando só o Guilherme tinha acesso) ficam no nome do primeiro usuário
+  const mig = await db.get('SELECT valor FROM config WHERE chave = $1', ['migr_por']);
+  if (!mig) {
+    const pri = await db.get('SELECT nome, login FROM usuarios ORDER BY criado LIMIT 1');
+    if (pri) {
+      const r = await db.run("UPDATE reservas SET por = $1 WHERE origem = 'admin' AND (por IS NULL OR por = '')", [pri.nome || pri.login]);
+      await db.run('INSERT INTO config (chave, valor) VALUES ($1, $2)', ['migr_por', '1']);
+      console.log(`[migr] ${r.changes || 0} reservas do painel marcadas como de ${pri.nome || pri.login}`);
+    }
+  }
   avisos.setDestinos(await lerAvisos());
   console.log(`[db] ${db.kind} | pagamento: ${mp.modo()} | avisos WhatsApp: ${avisos.destinos().length}`);
   http.createServer(async (req, res) => {
