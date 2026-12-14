@@ -324,7 +324,7 @@ async function carregarAgenda() {
   bindAcoes();
 }
 function itemReserva(r) {
-  const tipo = r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}` : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`);
+  const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}` : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`);
   const hora = r.inicio ? `${r.inicio}–${r.fim}` : 'dia todo';
   const inativo = ['cancelada','expirada'].includes(r.status);
   const pago = r.valor_pix && r.valor_pix < r.valor ? ` · sinal ${brl(r.valor_pix)}` : '';

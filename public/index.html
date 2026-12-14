@@ -358,6 +358,25 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
+
+#sub-quadra::before{right:auto;left:25%;transform:translateX(-50%)}
+#sub-quadra button[disabled]{opacity:.55;cursor:not-allowed}
+.fx-info{background:#FFF6E6;border:1px solid #F1D9A8;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.45;margin:10px 0 4px}
+.fx-item{background:var(--white,#fff);border:1px solid var(--line,#E3D7C7);border-radius:16px;padding:12px;margin-bottom:10px;position:relative}
+.fx-item .lin{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.fx-item label{display:block;font:700 12px var(--body);color:var(--muted);margin:0 0 4px;text-transform:none;letter-spacing:0}
+.fx-item select{width:100%;padding:10px 8px;border:1px solid var(--line,#E3D7C7);border-radius:10px;font:600 15px var(--body);background:#fff;color:var(--ink)}
+.fx-item .qs{display:flex;gap:8px;margin-top:10px;align-items:center}
+.fx-item .rm{position:absolute;top:6px;right:8px;border:0;background:none;font-size:22px;color:var(--muted);cursor:pointer}
+.fx-item .datas{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.fx-item .dt{font:700 12px var(--body);padding:4px 8px;border-radius:99px;background:#EAF3EC;color:#2C7A47;border:1px solid #CFE5D5}
+.fx-item .dt.no{background:#FCE0DD;color:#B3261E;border-color:#F2A9A2;text-decoration:line-through}
+.fx-item .sub{margin-top:8px;font:600 14px var(--body)}
+.fx-item .sub b{color:#B94A0A}
+.fx-total{background:var(--ink);color:var(--paper,#FBF6EC);border-radius:16px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;margin:6px 0 4px}
+.fx-total b{font:900 24px var(--display)}
+.fx-add{width:100%;border:2px dashed #CDB994;background:transparent;border-radius:14px;padding:12px;font:800 15px var(--body);color:var(--ink);cursor:pointer;margin-bottom:10px}
+.fx-leg{font-size:12px;color:var(--muted);margin:2px 0 10px}
 </style>
 </head>
 <body>
@@ -381,12 +400,16 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
         <b>Evento</b><small>Aniversários, casamentos e churrasco com os amigos</small>
       </button>
     </div>
+    <div class="sub-esp" id="sub-quadra" role="group" aria-label="Tipo de aluguel da quadra">
+      <button type="button" data-modo="avulso" aria-pressed="true"><b>Avulso</b><small id="sq-avulso">Um dia só</small></button>
+      <button type="button" data-modo="fixo" aria-pressed="false"><b>Fixo mensal</b><small id="sq-fixo">Toda semana, o mês todo</small></button>
+    </div>
     <div class="sub-esp" id="sub-esp" role="group" aria-label="Qual espaço" hidden>
       <button type="button" data-pre="arena" aria-pressed="false"><b>Arena Completa</b><small>Toda a estrutura</small></button>
       <button type="button" data-pre="quiosque" aria-pressed="false"><b>Quiosque</b><small>Festas menores</small></button>
     </div>
 
-    <h2>1. Escolha o dia</h2>
+    <h2 id="titulo-dia">1. Escolha o dia</h2>
     <div class="card cal-card" id="cal-card">
       <div class="cal-head">
         <button class="icon-btn" id="mes-ant" aria-label="Mês anterior">‹</button>
@@ -399,6 +422,22 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
         <span><i style="background:#D6E4FA;border:2px solid #1E5BB8"></i>Reservado</span>
         <span><i style="background:linear-gradient(-35deg,transparent 44%,#8A7B66 44%,#8A7B66 56%,transparent 56%),#F6F1E8;border:1px solid var(--line)"></i>Já passou</span>
         <span><i style="background:var(--sea);width:6px;height:6px;border-radius:50%"></i>Fim de semana/feriado</span>
+      </div>
+    </div>
+
+    <p class="fx-leg" id="nota-30" hidden>Quadra avulsa: reservas para os próximos 30 dias. Para jogar toda semana, veja o <b>Fixo mensal</b>.</p>
+
+    <div id="bloco-fixo" hidden>
+      <div class="fx-info" id="fx-info"></div>
+      <div id="fx-corpo">
+        <h2>1. Qual mês?</h2>
+        <div class="chips" id="fx-meses"></div>
+        <h2>2. Dias e horários</h2>
+        <p class="fx-leg">Escolha o dia da semana e o horário. Pode adicionar mais de um dia (ex.: terça e sexta).</p>
+        <div id="fx-itens"></div>
+        <button type="button" class="fx-add" id="fx-add">+ Adicionar outro dia da semana</button>
+        <div class="fx-total" id="fx-total" hidden><span>Total do mês</span><b id="fx-total-v"></b></div>
+        <p class="fx-leg">Datas em vermelho já têm evento ou estão ocupadas nesse horário e não entram na conta.</p>
       </div>
     </div>
 
@@ -495,7 +534,7 @@ const fmtDur = (m) => m % 60 ? `${Math.floor(m/60)}h${m%60}` : `${m/60}h`;
 const fmtData = (d) => { const [y,m,dd] = d.split('-'); const w = new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR',{weekday:'long'}); return `${w}, ${dd}/${m}/${y}`; };
 const somaMin = (hhmm, min) => { const [h,m] = hhmm.split(':').map(Number); const t = h*60+m+min; return `${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`; };
 
-const st = { espacoPref: null, quadraEscolhida: null, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
+const st = { modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
 const guarda = { get(){ try { return localStorage.getItem('arena_reserva'); } catch { return null; } }, set(v){ try { v ? localStorage.setItem('arena_reserva', v) : localStorage.removeItem('arena_reserva'); } catch {} } };
 
 async function api(url, opts) {
@@ -569,7 +608,7 @@ function diaLivre(d) {
 function renderCal() {
   const [hy, hm] = st.cfg.hoje.split('-').map(Number);
   $('#mes-ant').disabled = st.ano < hy || (st.ano === hy && st.mes <= hm);
-  const lim = new Date(`${st.cfg.hoje}T12:00:00`); lim.setDate(lim.getDate() + st.cfg.diasAntecedencia);
+  const lim = new Date(`${st.cfg.hoje}T12:00:00`); lim.setDate(lim.getDate() + (st.tipo === 'quadra' ? (st.cfg.diasAntecedenciaQuadra || 30) : st.cfg.diasAntecedencia));
   $('#mes-prox').disabled = new Date(st.ano, st.mes, 1) > lim;
   const cal = $('#cal');
   cal.innerHTML = DW.map((d) => `<div class="dw">${d}</div>`).join('');
@@ -582,7 +621,7 @@ function renderCal() {
     b.innerHTML = `${n}${d.aberto && d.fimDeSemana ? '<span class="fds"></span>' : ''}`;
     const jaPassou = d.data < st.cfg.hoje || (d.data === st.cfg.hoje && !diaLivre(d));
     if (jaPassou) { b.className = 'passado'; b.disabled = true; }
-    else if (!d.aberto) { b.className = 'fora'; b.disabled = true; }
+    else if (!d.aberto || (st.tipo === 'quadra' && d.quadraFora)) { b.className = 'fora'; b.disabled = true; }
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
     else { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); b.onclick = () => escolherDia(d.data); }
     b.setAttribute('aria-label', `${n} de ${MESES[st.mes-1]}${b.className === 'ocup' ? ', reservado' : b.disabled ? ', indisponível' : ''}`);
@@ -608,6 +647,7 @@ async function carregarDia() {
 }
 
 function renderDia() {
+  if (modoFixo()) { $('#bloco-quadra').hidden = true; $('#bloco-evento').hidden = true; renderFixo(); return; }
   const temDia = !!(st.data && st.dia);
   $('#bloco-quadra').hidden = !(temDia && st.tipo === 'quadra');
   $('#bloco-evento').hidden = !(temDia && st.tipo === 'evento');
@@ -843,10 +883,27 @@ let ignorarPop = false;
 window.addEventListener('popstate', () => { if (ignorarPop) { ignorarPop = false; return; } if (!$('#gal').hidden) fecharGaleria(true); else fecharMapa(true); });
 
 // botões Arena Completa / Quiosque logo abaixo de Evento
+const modoFixo = () => st.tipo === 'quadra' && st.modoQ === 'fixo';
+function vhHoje() { let v = st.cfg.valorHora; for (const r of [...(st.cfg.reajustes || [])].sort((a, b) => a.desde.localeCompare(b.desde))) if (st.cfg.hoje >= r.desde) v = r.valorHora; return v; }
 function subEsp() {
   $('#sub-esp').hidden = st.tipo !== 'evento';
+  $('#sub-quadra').hidden = st.tipo !== 'quadra';
+  const temFixo = (st.cfg.mesesFixo || []).length > 0;
+
+  document.querySelectorAll('#sub-quadra button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.modo === st.modoQ));
+  $('#sq-avulso').textContent = `${brl(vhHoje())}/h · um dia só`;
+  $('#sq-fixo').textContent = temFixo ? `${brl(st.cfg.valorHoraFixo)}/h · toda semana` : 'A partir de janeiro';
+  const fx = modoFixo();
+  $('#titulo-dia').hidden = fx; $('#cal-card').hidden = fx;
+  $('#nota-30').hidden = !(st.tipo === 'quadra' && !fx);
+  $('#bloco-fixo').hidden = !fx;
   document.querySelectorAll('#sub-esp button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.pre === st.espacoPref));
 }
+document.querySelectorAll('#sub-quadra button').forEach((b) => b.onclick = () => {
+  st.modoQ = b.dataset.modo; st.inicio = null; st.dur = null;
+  subEsp(); renderDia(); renderCal(); fundoCal();
+  if (modoFixo()) $('#bloco-fixo').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 document.querySelectorAll('#sub-esp button').forEach((b) => b.onclick = () => {
   st.espacoPref = b.dataset.pre;
   // se já tem dia escolhido e o espaço está livre nele, marca; senão, limpa o dia
@@ -870,9 +927,76 @@ function fundoCal() {
   card.classList.toggle('logo', logo);
 }
 
+// ---- fixo mensal
+const NOMES_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+function horasOpc(ini, fim) { const o = []; let [h, m] = st.cfg.abre.split(':').map(Number); let t = h * 60 + m; const [fh, fm] = st.cfg.fecha.split(':').map(Number); const tf = fh * 60 + fm; for (; t <= tf; t += 30) o.push(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`); return o.filter((x) => x >= ini && x <= fim); }
+function renderFixo() {
+  const meses = st.cfg.mesesFixo || [];
+  if (!meses.length) {
+    $('#fx-info').innerHTML = 'O <b>aluguel fixo mensal</b> pelo site começa em <b>janeiro de 2027</b>. Até lá, fale com a gente no Direct @arenakanoa.';
+    $('#fx-corpo').hidden = true; $('#bloco-dados').hidden = true; atualizaBarra(); return;
+  }
+  $('#fx-corpo').hidden = false;
+  $('#fx-info').innerHTML = `Garanta o <b>mesmo horário toda semana</b> pagando o mês adiantado: <b>${brl(st.cfg.valorHoraFixo)} por hora, por quadra</b> (avulso sai ${brl(vhHoje())}).`;
+  if (!st.fx.mes || !meses.includes(st.fx.mes)) st.fx.mes = meses[meses.length > 1 && Number(st.cfg.hoje.slice(8)) > 20 ? 1 : 0];
+  if (!st.fx.itens.length) st.fx.itens.push({ dia: 2, inicio: '18:00', fim: '19:00', quadras: 1 });
+  $('#fx-meses').innerHTML = meses.map((m) => { const [y, mm] = m.split('-').map(Number); return `<button type="button" class="chip" data-mes="${m}" aria-pressed="${m === st.fx.mes}">${MESES[mm - 1][0].toUpperCase() + MESES[mm - 1].slice(1)}${m === meses[0] ? ' (o que falta)' : ''}</button>`; }).join('');
+  document.querySelectorAll('#fx-meses .chip').forEach((b) => b.onclick = () => { st.fx.mes = b.dataset.mes; renderFixo(); });
+  const sel = (opts, v, cls) => `<select class="${cls}">${opts.map(([val, txt]) => `<option value="${val}"${String(val) === String(v) ? ' selected' : ''}>${txt}</option>`).join('')}</select>`;
+  $('#fx-itens').innerHTML = st.fx.itens.map((it, k) => {
+    const inis = horasOpc(st.cfg.abre, st.cfg.fecha).slice(0, -2);
+    const fins = horasOpc(st.cfg.abre, st.cfg.fecha).filter((x) => x > it.inicio);
+    return `<div class="fx-item" data-k="${k}">${st.fx.itens.length > 1 ? '<button type="button" class="rm" aria-label="Remover">×</button>' : ''}
+      <div class="lin"><div><label>Dia</label>${sel([1, 2, 3, 4, 5, 6, 0].map((d) => [d, NOMES_DIA[d]]), it.dia, 'f-dia')}</div>
+      <div><label>Das</label>${sel(inis.map((h) => [h, h]), it.inicio, 'f-ini')}</div>
+      <div><label>Até</label>${sel(fins.map((h) => [h, h]), it.fim, 'f-fim')}</div></div>
+      <div class="qs">${[1, 2].map((q) => `<button type="button" class="chip f-q" data-q="${q}" aria-pressed="${q === it.quadras}">${q} quadra${q > 1 ? 's' : ''}</button>`).join('')}</div>
+      <div class="datas" id="fx-d-${k}"></div><div class="sub" id="fx-s-${k}"></div></div>`;
+  }).join('');
+  document.querySelectorAll('.fx-item').forEach((el) => {
+    const it = st.fx.itens[Number(el.dataset.k)];
+    el.querySelector('.f-dia').onchange = (e) => { it.dia = Number(e.target.value); cotar(); };
+    el.querySelector('.f-ini').onchange = (e) => { it.inicio = e.target.value; const fim = (Number(it.inicio.slice(0, 2)) + 1); if (it.fim <= it.inicio || (Number(it.fim.slice(0,2))*60+Number(it.fim.slice(3)) - (Number(it.inicio.slice(0,2))*60+Number(it.inicio.slice(3)))) > 300) it.fim = `${String(fim).padStart(2, '0')}:${it.inicio.slice(3)}`; renderFixo(); };
+    el.querySelector('.f-fim').onchange = (e) => { it.fim = e.target.value; cotar(); };
+    el.querySelectorAll('.f-q').forEach((b) => b.onclick = () => { it.quadras = Number(b.dataset.q); renderFixo(); });
+    const rm = el.querySelector('.rm'); if (rm) rm.onclick = () => { st.fx.itens.splice(Number(el.dataset.k), 1); renderFixo(); };
+  });
+  $('#fx-add').hidden = st.fx.itens.length >= 7;
+  $('#fx-add').onclick = () => { const u = st.fx.itens[st.fx.itens.length - 1]; st.fx.itens.push({ dia: (u.dia + 2) % 7, inicio: u.inicio, fim: u.fim, quadras: u.quadras }); renderFixo(); };
+  cotar();
+}
+let cotT = null;
+function cotar() {
+  clearTimeout(cotT);
+  cotT = setTimeout(async () => {
+    try {
+      const c = await api('/api/fixo/cotar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mes: st.fx.mes, itens: st.fx.itens }) });
+      st.fx.cot = c;
+      c.itens.forEach((it, k) => {
+        const d = $(`#fx-d-${k}`), sb = $(`#fx-s-${k}`); if (!d) return;
+        d.innerHTML = it.datas.map((x) => `<span class="dt${x.ok ? '' : ' no'}" title="${x.ok ? 'Livre' : x.motivo === 'evento' ? 'Dia de evento' : 'Horário ocupado'}">${x.data.slice(8)}/${x.data.slice(5, 7)}</span>`).join('') || '<span class="fx-leg">Não sobrou nenhum dia desse no mês.</span>';
+        const n = it.datas.filter((x) => x.ok).length;
+        sb.innerHTML = `${n} dia${n !== 1 ? 's' : ''} × ${it.horas}h × ${it.quadras} quadra${it.quadras > 1 ? 's' : ''} × ${brl(c.valorHora)} = <b>${brl(it.valor)}</b>`;
+      });
+      $('#fx-total').hidden = !(c.total > 0); $('#fx-total-v').textContent = brl(c.total);
+    } catch (e) { st.fx.cot = null; $('#fx-total').hidden = true; }
+    const pronto = !!(st.fx.cot && st.fx.cot.total > 0);
+    $('#bloco-dados').hidden = !pronto; $('#titulo-dados').textContent = '3. Seus dados';
+    if (pronto) renderResumo();
+    atualizaBarra();
+  }, 250);
+}
+
 // ---- barra fixa: aparece quando já escolheu tudo e o formulário ainda não está na tela
 let dadosVisivel = false;
 function atualizaBarra() {
+  if (modoFixo()) {
+    const ok = !!(st.fx.cot && st.fx.cot.total > 0);
+    const mostra = ok && !dadosVisivel && !$('#passo-escolha').hidden;
+    $('#barra-btn').hidden = !ok;
+    if (ok) { const mm = Number(st.fx.mes.slice(5)); $('#barra-txt').innerHTML = `<b>${brl(st.fx.cot.total)}</b>Fixo mensal · ${MESES[mm - 1]}`; }
+    $('#barra').hidden = !mostra; document.body.classList.toggle('com-barra', mostra); return;
+  }
   const pendente = st.tipo === 'quadra' && st.data && st.dia && st.inicio && !st.dur;
   const pronto = st.tipo === 'quadra' ? !!(st.data && st.dia && st.inicio && st.dur) : !!(st.data && st.dia && st.espaco);
   const mostra = (pronto || pendente) && !dadosVisivel && !$('#passo-escolha').hidden;
@@ -894,6 +1018,11 @@ $('#barra-btn').onclick = () => { $('#bloco-dados').scrollIntoView({ behavior: '
 if ('IntersectionObserver' in window) new IntersectionObserver((es) => { dadosVisivel = es[0].isIntersecting; atualizaBarra(); }, { threshold: 0.15 }).observe($('#bloco-dados'));
 
 function linhasResumo() {
+  if (modoFixo()) {
+    const c = st.fx.cot; const mm = Number(st.fx.mes.slice(5));
+    const ls = c.itens.filter((it) => it.valor > 0).map((it) => `<div>${NOMES_DIA[it.dia]} · ${it.inicio} às ${it.fim} · ${it.quadras} quadra${it.quadras > 1 ? 's' : ''} · ${it.datas.filter((x) => x.ok).length} dias</div>`).join('');
+    return { html: `<div><b>Fixo mensal · ${MESES[mm - 1]}</b></div>${ls}<div class="total">${brl(c.total)}</div><div class="nota">O mês é pago adiantado. Se marcarem um evento da Arena Completa num dos seus dias, a gente te avisa e devolve ou remarca aquele dia.</div>`, pix: c.total };
+  }
   if (st.tipo === 'quadra') {
     const v = preco(st.quadras, st.dur);
     const qs = quadrasPrevistas();
@@ -914,7 +1043,8 @@ $('#btn-pix').onclick = async () => {
   const btn = $('#btn-pix'); const err = $('#erro');
   err.hidden = true;
   const body = { tipo: st.tipo, data: st.data, nome: $('#nome').value.trim(), telefone: $('#tel').value.trim(), email: '' };
-  if (st.tipo === 'quadra') Object.assign(body, { dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null });
+  if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens });
+  else if (st.tipo === 'quadra') Object.assign(body, { dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null });
   else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim() });
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }
   if (body.telefone.replace(/\D/g,'').length < 10) { err.textContent = 'Informe um telefone com DDD.'; err.hidden = false; return; }
@@ -926,11 +1056,17 @@ $('#btn-pix').onclick = async () => {
   } catch (e) {
     err.textContent = e.message; err.hidden = false;
     btn.disabled = false; renderResumo();
+    if (modoFixo()) { cotar(); return; }
     if (/ocupad|disponível/.test(e.message)) { st.inicio = null; st.espaco = null; await carregarMes(); await carregarDia(); }
   }
 };
 
 function resumoReserva(r) {
+  if (r.tipo === 'fixo' && r.fixo) {
+    const por = {};
+    r.fixo.datas.forEach((x) => { const k = `${NOMES_DIA[new Date(x.data + 'T12:00:00').getDay()]} · ${x.inicio} às ${x.fim} · ${x.quadrasNum ? nomeQuadras(x.quadrasNum.split(',')) : x.quadras + ' quadra(s)'}`; (por[k] = por[k] || []).push(`${x.data.slice(8)}/${x.data.slice(5, 7)}`); });
+    return `<div><b>Fixo mensal</b></div>${Object.entries(por).map(([k, ds]) => `<div>${k}<br><small>${ds.join(', ')}</small></div>`).join('')}<div class="total">${brl(r.valorPix)}</div>`;
+  }
   const quando = `<div><b>${fmtData(r.data)}</b></div>`;
   const oque = r.tipo === 'quadra' ? `<div>${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : `${r.quadras} quadra${r.quadras>1?'s':''}`} · ${r.inicio} às ${r.fim}</div>` : `<div>Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'}</div>`;
   const val = r.valorPix < r.valor ? `<div>Sinal: <b>${brl(r.valorPix)}</b> · restante ${brl(r.valor - r.valorPix)} no dia</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : `<div>Valor: <b>${brl(r.valor)}</b></div>`;
@@ -987,7 +1123,8 @@ const DONOS = [['Juliana', '67998158150'], ['Jussara', '67996535463'], ['Tiago',
 const ICONE_ZAP = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.6-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
 function contatos(r, pago) {
   const [y, m, d] = (r.data || '').split('-');
-  const oque = r.tipo === 'evento' ? `evento (${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'})` : `quadra${r.inicio ? ` das ${r.inicio} às ${r.fim}` : ''}`;
+  if (r.tipo === 'fixo') r = { ...r, tipo: 'fixo-m' };
+  const oque = r.tipo === 'fixo-m' ? 'fixo mensal, começando' : r.tipo === 'evento' ? `evento (${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'})` : `quadra${r.inicio ? ` das ${r.inicio} às ${r.fim}` : ''}`;
   const msg = encodeURIComponent(`Olá! Fiz uma reserva pelo site: ${oque} no dia ${d}/${m}/${y}, em nome de ${r.resp || ''}.${pago ? '' : ' Segue o comprovante do PIX.'}`);
   const fmt = (t) => `(${t.slice(0, 2)}) ${t.slice(2, 7)}-${t.slice(7)}`;
   return `<h4>${pago ? 'Fale com a gente' : 'Já pagou? Mande o comprovante'}</h4>

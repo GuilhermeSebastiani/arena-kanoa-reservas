@@ -8,7 +8,10 @@ const DEFAULTS = {
   fecha: '23:00',
   passoMin: 30,
   duracoes: [60, 90, 120, 150, 180, 210, 240, 270, 300], // até 5h, de 30 em 30 min
-  diasAntecedencia: 90,
+  diasAntecedencia: 365,       // eventos: até 1 ano
+  diasAntecedenciaQuadra: 30,  // quadra avulsa: só os próximos 30 dias
+  valorHoraFixo: 50,           // fixo mensal: por hora, por quadra
+  fixoDesde: process.env.FIXO_DESDE || '2027-01-01', // o fixo mensal pelo site só abre a partir desta data
   holdMin: 30,              // minutos que o horário fica segurado aguardando o PIX (Mercado Pago)
   holdManualMin: 180,       // no PIX manual a Arena confirma olhando o extrato, então segura mais tempo
   salarioMinimo: 1621,
@@ -133,6 +136,12 @@ function ocupacaoDoDia(cfg, data, reservas, agoraISO) {
   }
   const fixosDoDia = [];
   if (!quadrasBloqueadas) {
+    // fixos mensais contratados pelo site: ocupam a quadra, mas cedem ao evento da Arena Completa
+    for (const r of doDia) {
+      if (r.tipo !== 'fixo') continue;
+      const q = Math.min(Number(r.quadras) || 1, cfg.totalQuadras);
+      blocos.push({ ini: toMin(r.inicio), fim: toMin(r.fim), q, courts: parseQuadras(r.quadras_num, q, cfg.totalQuadras), origem: r.id, nome: r.resp });
+    }
     const w = diaSemana(data);
     for (const f of cfg.fixos || []) {
       if (!f.dias.includes(w)) continue;
@@ -215,10 +224,12 @@ function resumoMes(cfg, ano, mes, reservas, agoraISO) {
   for (let d = 1; d <= n; d++) {
     const data = `${ano}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     if (data < hoje || data > limite) { dias.push({ data, aberto: false }); continue; }
+    const quadraFora = data > addDias(hoje, cfg.diasAntecedenciaQuadra || 30);
     dias.push({
       data,
       aberto: true,
-      quadra: horariosQuadra(cfg, data, 60, 1, reservas, agoraISO).length > 0,
+      quadraFora,
+      quadra: !quadraFora && horariosQuadra(cfg, data, 60, 1, reservas, agoraISO).length > 0,
       arena: eventoDisponivel(cfg, data, 'arena', reservas, agoraISO),
       quiosque: eventoDisponivel(cfg, data, 'quiosque', reservas, agoraISO),
       fimDeSemana: ehFimDeSemanaOuFeriado(cfg, data),
@@ -227,8 +238,54 @@ function resumoMes(cfg, ano, mes, reservas, agoraISO) {
   return dias;
 }
 
+// ---------- fixo mensal pelo site ----------
+const DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+function mesesFixo(cfg) {
+  const hoje = agoraLocal().data;
+  if (hoje < (cfg.fixoDesde || '2027-01-01')) return [];
+  const [y, m] = hoje.split('-').map(Number);
+  const prox = m === 12 ? [y + 1, 1] : [y, m + 1];
+  return [[y, m], prox].map(([a, b]) => `${a}-${String(b).padStart(2, '0')}`);
+}
+// itens: [{ dia: 0-6, inicio: 'HH:MM', fim: 'HH:MM', quadras: 1|2 }]
+function cotarFixo(cfg, mes, itens, reservas, agoraISO) {
+  if (!/^\d{4}-\d{2}$/.test(mes || '')) throw new Error('Mês inválido.');
+  if (!Array.isArray(itens) || !itens.length) throw new Error('Escolha pelo menos um dia da semana.');
+  if (itens.length > 7) throw new Error('No máximo 7 horários por fixo.');
+  const hoje = agoraLocal().data;
+  const [y, m] = mes.split('-').map(Number);
+  const nDias = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const vh = Number(cfg.valorHoraFixo) || 50;
+  const extra = [];
+  let total = 0;
+  const out = itens.map((it, k) => {
+    const dia = Number(it.dia), quadras = Number(it.quadras) === 2 ? 2 : 1;
+    const ini = toMin(it.inicio), fim = toMin(it.fim);
+    if (!(dia >= 0 && dia <= 6)) throw new Error('Dia da semana inválido.');
+    if (!/^\d{2}:\d{2}$/.test(it.inicio || '') || !/^\d{2}:\d{2}$/.test(it.fim || '')) throw new Error('Horário inválido.');
+    if (ini < toMin(cfg.abre) || fim > toMin(cfg.fecha) || fim - ini < 60 || fim - ini > 300 || ini % cfg.passoMin || fim % cfg.passoMin) throw new Error('Horário inválido: de 1h até 5h, entre ' + cfg.abre + ' e ' + cfg.fecha + '.');
+    const horas = (fim - ini) / 60;
+    const datas = [];
+    for (let d = 1; d <= nDias; d++) {
+      const data = `${mes}-${String(d).padStart(2, '0')}`;
+      if (diaSemana(data) !== dia || data <= hoje) continue;
+      const oc = ocupacaoDoDia(cfg, data, [...reservas, ...extra], agoraISO);
+      let motivo = null, qs = null;
+      if (oc.quadrasBloqueadas) motivo = 'evento';
+      else { qs = escolherQuadras(cfg, oc, ini, fim, quadras); if (!qs) motivo = 'ocupado'; }
+      if (qs) extra.push({ id: `cot-${k}-${data}`, tipo: 'fixo', data, inicio: it.inicio, fim: it.fim, quadras, quadras_num: qs.join(','), status: 'confirmada' });
+      datas.push({ data, ok: !!qs, motivo, quadrasNum: qs ? qs.join(',') : null });
+    }
+    const okN = datas.filter((x) => x.ok).length;
+    const valor = round2(okN * horas * quadras * vh);
+    total += valor;
+    return { dia, nomeDia: DIAS_SEMANA[dia], inicio: it.inicio, fim: it.fim, quadras, horas, datas, valor };
+  });
+  return { mes, valorHora: vh, itens: out, total: round2(total), linhas: extra };
+}
+
 module.exports = {
   DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
   precoEvento, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
-  horariosQuadra, eventoDisponivel, resumoMes,
+  horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA,
 };

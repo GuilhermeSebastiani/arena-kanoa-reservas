@@ -58,4 +58,28 @@ async function enviar(msg) {
 }
 // não trava a reserva: dispara e segue
 function avisarReserva(r, motivo) { enviar(texto(r, motivo)).catch((e) => console.error('[aviso whatsapp]', e.message)); }
-module.exports = { avisarReserva, enviar, texto, destinos, setDestinos, normFone };
+
+function qNome(n) { return n ? `Quadra ${String(n).replace(',', ' e ')}` : ''; }
+function textoFixo(m, rows, motivo) {
+  const cab = motivo === 'conflito' ? '⚠️ *Fixo mensal pago fora do prazo e algum horário já estava ocupado!* Conferir.'
+    : motivo === 'aguardando' ? '📅 *Novo fixo mensal* (aguardando PIX)' : '📅 *Novo fixo mensal!*';
+  const linhas = [cab, `${m.resp} · ${m.telefone}`];
+  const porItem = {};
+  for (const r of rows) {
+    const k = `${DIAS[new Date(r.data + 'T12:00:00Z').getUTCDay()]} ${r.inicio} às ${r.fim} · ${r.quadras} quadra${r.quadras > 1 ? 's' : ''}`;
+    (porItem[k] = porItem[k] || []).push(r.data.slice(8) + '/' + r.data.slice(5, 7));
+  }
+  for (const [k, ds] of Object.entries(porItem)) linhas.push(`• ${k}: ${ds.join(', ')}`);
+  linhas.push(`${brl(m.valor_pix)} no mês · ${motivo === 'aguardando' ? 'PIX pendente' : 'PIX pago ✅'}`);
+  const wa = linkCliente(m.telefone); if (wa) linhas.push(`👉 Chamar no WhatsApp: ${wa}`);
+  return linhas.join('\n');
+}
+function avisarFixo(m, rows, motivo) { enviar(textoFixo(m, rows, motivo)).catch((e) => console.error('[aviso whatsapp]', e.message)); }
+function textoAfetados(ev, rows, painel) {
+  const linhas = [`⚠️ *Evento marcado em dia de fixo!*`, `Arena Completa · ${dataBR(ev.data)} · ${ev.resp || ''}`, 'Esses fixos já pagos precisam ser *devolvidos ou remarcados*:'];
+  for (const r of rows) linhas.push(`• ${r.resp} · ${r.inicio} às ${r.fim} · ${qNome(r.quadras_num) || r.quadras + ' quadra(s)'} · ${brl(r.valor)} · ${linkCliente(r.telefone)}`);
+  for (const f of painel) linhas.push(`• ${f.nome} (fixo do painel) · ${f.inicio} às ${f.fim} · ${f.quadras} quadra(s)`);
+  return linhas.join('\n');
+}
+function avisarFixosAfetados(ev, rows, painel) { enviar(textoAfetados(ev, rows, painel)).catch((e) => console.error('[aviso whatsapp]', e.message)); }
+module.exports = { avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
