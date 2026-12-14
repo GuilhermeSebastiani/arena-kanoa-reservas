@@ -525,7 +525,17 @@ async function criarUsuario(login, nome, senha) {
   return u;
 }
 
-async function criarReservaAdmin(b) {
+const quemE = (eu) => (eu ? String(eu.nome || eu.login || '').trim() : '') || null;
+const reais = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+// histórico de quem mexeu na reserva pelo painel, uma linha por ação: "2026-12-14 17:10|Guilherme|cancelou"
+async function registrar(id, eu, acao) {
+  const r = await db.get('SELECT historico FROM reservas WHERE id = $1', [id]);
+  if (!r) return;
+  const a = L.agoraLocal();
+  const linha = `${a.data} ${String(Math.floor(a.min / 60)).padStart(2, '0')}:${String(a.min % 60).padStart(2, '0')}|${quemE(eu) || '?'}|${acao}`;
+  await db.run('UPDATE reservas SET historico = $1 WHERE id = $2', [[r.historico, linha].filter(Boolean).join('\n').slice(-2000), id]);
+}
+async function criarReservaAdmin(b, eu) {
   const c = await cfg();
   const tipo = ['quadra', 'evento', 'bloqueio'].includes(b.tipo) ? b.tipo : 'quadra';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.data || '')) throw Object.assign(new Error('Data inválida.'), { status: 400 });
@@ -553,9 +563,9 @@ async function criarReservaAdmin(b) {
     if (r.quadras_num && r.quadras_num.split(',').length !== r.quadras) r.quadras = r.quadras_num.split(',').length;
   }
   await db.run(
-    `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16)`,
-    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, 0, r.status, expira, r.obs, agoraISO(), r.quadras_num],
+    `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17)`,
+    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu)],
   );
   return r;
 }
@@ -775,7 +785,7 @@ async function rotear(req, res) {
       return send(res, 200, { reservas: lista, fixos: await fixosNoPeriodo(c, de, ate, rs), modoTeste: mp.modoTeste() });
     }
     if (M === 'POST' && p === '/admin/api/reservas') {
-      const nova = await criarReservaAdmin(await lerJSON(req));
+      const nova = await criarReservaAdmin(await lerJSON(req), eu);
       if (nova && nova.tipo === 'evento' && nova.status === 'confirmada') avisarFixosDoEvento(nova).catch(() => {});
       return send(res, 201, nova);
     }
@@ -784,19 +794,21 @@ async function rotear(req, res) {
       const b = await lerJSON(req);
       const r = await db.get('SELECT * FROM reservas WHERE id = $1', [m[1]]);
       if (!r) return erro(res, 404, 'Reserva não encontrada.');
-      if (b.acao === 'cancelar') await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [r.id]);
+      if (b.acao === 'cancelar') { await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [r.id]); await registrar(r.id, eu, 'cancelou'); }
       else if (b.acao === 'confirmar') {
         await db.run("UPDATE reservas SET status = 'confirmada', pago_em = COALESCE(pago_em, $1) WHERE id = $2", [agoraISO(), r.id]);
         if (r.grupo) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = COALESCE(pago_em, $1) WHERE grupo = $2", [agoraISO(), r.grupo]);
         if (r.status !== 'confirmada') avisarFixosDoEvento({ ...r, status: 'confirmada' }).catch(() => {});
+        await registrar(r.id, eu, 'marcou como pago');
       }
       else if (b.acao === 'simular_pago' && mp.modoTeste()) await aplicarPagamento(r, { status: 'approved', pagoEm: agoraISO() });
-      else if (b.acao === 'obs') await db.run('UPDATE reservas SET obs = $1 WHERE id = $2', [String(b.obs || '').slice(0, 400), r.id]);
+      else if (b.acao === 'obs') { await db.run('UPDATE reservas SET obs = $1 WHERE id = $2', [String(b.obs || '').slice(0, 400), r.id]); await registrar(r.id, eu, 'editou a observação'); }
       else if (b.acao === 'valor') {
         // valor combinado / desconto depois da reserva feita (não mexe no que já foi pago de sinal)
         const v = L.round2(Number(String(b.valor).replace(',', '.')));
         if (!(v >= 0) || v > 100000) return erro(res, 400, 'Valor inválido.');
         await db.run('UPDATE reservas SET valor = $1 WHERE id = $2', [v, r.id]);
+        await registrar(r.id, eu, `mudou o valor de ${reais(r.valor)} para ${reais(v)}`);
         // se o link do restante já tinha sido gerado e ainda não foi pago, descarta: o próximo sai com a diferença nova
         const sal = await lerSaldos();
         const alvo = r.grupo ? (await db.get('SELECT id FROM reservas WHERE grupo = $1 AND valor_pix > 0', [r.grupo]) || r).id : r.id;

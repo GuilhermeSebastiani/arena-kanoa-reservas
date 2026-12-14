@@ -34,7 +34,8 @@ h2{font:800 14px var(--display);text-transform:uppercase;letter-spacing:.06em;co
 .s-confirmada{background:#E3F4EA;color:var(--ok)}.s-pendente{background:#FFF1DE;color:#A35A00}.s-expirada,.s-cancelada{background:#EEE;color:#777}.s-conflito{background:#FDE7E7;color:var(--red)}
 .b{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:5px 11px;font:600 13px var(--body);cursor:pointer;color:var(--ink)}
 .b.pri{background:var(--sun);border-color:var(--sun);color:#fff}.b.dan{color:var(--red)}
-.riscado{text-decoration:line-through;opacity:.55}
+.riscado{opacity:.55}
+.riscado .hora,.riscado .info>div,.riscado .info>small{text-decoration:line-through}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .cal .dw{font-size:12px;font-weight:700;color:var(--muted);text-align:center}
 .cal .d{min-height:74px;border:1px solid var(--line);border-radius:10px;padding:4px;background:var(--white);font:11px var(--body);overflow:hidden;text-align:left;color:var(--ink);cursor:pointer;display:block;width:100%}
@@ -80,6 +81,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   nav{margin:0 -12px;padding:12px}
   .btn{width:100%}
 }
+.item .por{color:#9A4A10;font-weight:800}
+.item .hist{list-style:none;margin:4px 0 0;padding:0;font-size:12px;color:#7a6f60}
+.item .hist li{text-decoration:none}
 </style>
 </head>
 <body>
@@ -331,6 +335,10 @@ async function carregarAgenda() {
   }).join('') : '<p class="vazio">Nenhuma reserva nos próximos 60 dias.</p>';
   bindAcoes();
 }
+function historicoHtml(r) {
+  if (!r.historico) return '';
+  return `<ul class="hist">${String(r.historico).split('\n').map((l) => { const [qd, quem, acao] = l.split('|'); const [d, h] = qd.split(' '); const [, m, dd] = d.split('-'); return `<li>${dd}/${m} ${h || ''} · <b>${esc(quem)}</b> ${esc(acao)}</li>`; }).join('')}</ul>`;
+}
 function itemReserva(r) {
   const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}` : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`) + (r.tipo === 'quadra' ? ({ volei: ' · 🏐 Vôlei', futevolei: ' · ⚽ Futevôlei' }[r.esporte] || ' · 🎾 Beach') : '');
   const hora = r.inicio ? `${r.inicio}–${r.fim}` : 'dia todo';
@@ -345,7 +353,7 @@ function itemReserva(r) {
     <div class="hora">${hora}</div>
     <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.status === 'pendente' ? (r.origem === 'site' ? 'aguardando PIX' : 'a receber') : r.status}</span>
       <div><b>${esc(r.resp) || '—'}</b> ${r.telefone ? `· <a href="tel:${esc(r.telefone)}">${esc(r.telefone)}</a>` : ''}</div>
-      <small>${brl(r.valor)}${pago} · ${r.origem === 'site' ? 'pelo site' : 'pelo painel'}${r.obs ? ` · ${esc(r.obs)}` : ''}</small></div>
+      <small>${brl(r.valor)}${pago} · ${r.origem === 'site' ? 'pelo site' : r.por ? `pelo painel · <b class="por">por ${esc(r.por)}</b>` : 'pelo painel'}${r.obs ? ` · ${esc(r.obs)}` : ''}</small>${historicoHtml(r)}</div>
     <div class="acoes">${acoes.join('')}</div></div>`;
 }
 function itemFixo(f) {
