@@ -136,7 +136,7 @@ function ocupacaoDoDia(cfg, data, reservas, agoraISO) {
   for (const r of doDia) {
     if (r.tipo === 'quadra' || (r.tipo === 'bloqueio' && r.espaco !== 'tudo')) {
       const q = Math.min(Number(r.quadras) || cfg.totalQuadras, cfg.totalQuadras);
-      blocos.push({ ini: toMin(r.inicio || cfg.abre), fim: toMin(r.fim || cfg.fecha), q, courts: parseQuadras(r.quadras_num, q, cfg.totalQuadras), origem: r.id, nome: r.resp });
+      blocos.push({ ini: toMin(r.inicio || cfg.abre), fim: toMin(r.fim || cfg.fecha), q, courts: parseQuadras(r.quadras_num, q, cfg.totalQuadras), origem: r.id, nome: r.resp, esporte: r.tipo === 'quadra' ? (r.esporte || 'beach') : null });
     }
   }
   const fixosDoDia = [];
@@ -145,7 +145,7 @@ function ocupacaoDoDia(cfg, data, reservas, agoraISO) {
     for (const r of doDia) {
       if (r.tipo !== 'fixo') continue;
       const q = Math.min(Number(r.quadras) || 1, cfg.totalQuadras);
-      blocos.push({ ini: toMin(r.inicio), fim: toMin(r.fim), q, courts: parseQuadras(r.quadras_num, q, cfg.totalQuadras), origem: r.id, nome: r.resp });
+      blocos.push({ ini: toMin(r.inicio), fim: toMin(r.fim), q, courts: parseQuadras(r.quadras_num, q, cfg.totalQuadras), origem: r.id, nome: r.resp, esporte: r.esporte || 'beach' });
     }
     const w = diaSemana(data);
     for (const f of cfg.fixos || []) {
@@ -153,7 +153,7 @@ function ocupacaoDoDia(cfg, data, reservas, agoraISO) {
       if ((cfg.fixosCancelados || []).includes(`${data}|${f.id}`)) continue;
       const q = Math.min(Number(f.quadras) || 1, cfg.totalQuadras);
       const courts = q >= cfg.totalQuadras ? null : parseQuadras(f.quadra, q, cfg.totalQuadras);
-      blocos.push({ ini: toMin(f.inicio), fim: toMin(f.fim), q, courts, origem: `fixo:${f.id}`, nome: f.nome });
+      blocos.push({ ini: toMin(f.inicio), fim: toMin(f.fim), q, courts, origem: `fixo:${f.id}`, nome: f.nome, esporte: f.esporte || 'beach' });
       fixosDoDia.push(f);
     }
   }
@@ -181,6 +181,8 @@ function gradeDoDia(cfg, oc) {
     const linha = { hora: toHHMM(t) };
     for (let c = 1; c <= cfg.totalQuadras; c++) {
       linha[`q${c}`] = oc.quadrasBloqueadas || oc.ocup[c].some((o) => o.ini <= t && t < o.fim);
+      const b = oc.ocup[c].find((o) => o.ini <= t && t < o.fim);
+      if (b && b.esporte) linha[`e${c}`] = b.esporte;
     }
     out.push(linha);
   }
@@ -314,8 +316,23 @@ function promoDoDia(cfg, data, espaco) {
   return (cfg.promocoes || []).find((p) => Array.isArray(p.datas) && p.datas.includes(data) && (!espaco || p.espaco === espaco) && p.datas.every((d) => d >= hoje)) || null;
 }
 
+// Regra dos esportes (olhando a outra quadra no mesmo horário):
+// beach tennis primeiro -> só beach tennis; vôlei/futevôlei primeiro -> libera os 3, mas avisa quem vai jogar beach.
+const ESPORTES = { beach: 'beach tennis', volei: 'vôlei', futevolei: 'futevôlei' };
+function regraEsporte(oc, ini, fim, esporte, quadrasUsadas) {
+  const outros = [];
+  for (const c of Object.keys(oc.ocup).map(Number)) {
+    if ((quadrasUsadas || []).includes(c)) continue;
+    for (const o of oc.ocup[c]) if (o.ini < fim && ini < o.fim && o.esporte) outros.push(o.esporte);
+  }
+  if (esporte !== 'beach' && outros.includes('beach')) return { bloqueio: true, msg: 'Quadra alugada para beach tennis nesse horário: é permitido somente o aluguel para beach tennis.' };
+  const dif = [...new Set(outros.filter((e) => e !== esporte && e !== 'beach'))];
+  if (esporte === 'beach' && dif.length) return { aviso: true, msg: `A outra quadra está alugada para ${dif.map((e) => ESPORTES[e] || e).join(' e ')} nesse horário. Você quer alugar mesmo assim?` };
+  return {};
+}
+
 module.exports = {
   DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
   precoEvento, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
-  horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA, promoDoDia, ocupacaoQuadras,
+  horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA, promoDoDia, ocupacaoQuadras, regraEsporte, ESPORTES,
 };

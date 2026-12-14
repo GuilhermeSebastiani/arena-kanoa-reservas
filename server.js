@@ -102,7 +102,7 @@ async function reservasEntre(de, ate) {
 
 const publica = (r) => ({
   id: r.id, tipo: r.tipo, data: r.data, inicio: r.inicio, fim: r.fim, quadras: r.quadras, quadrasNum: r.quadras_num, espaco: r.espaco,
-  resp: r.resp, valor: r.valor, valorPix: r.valor_pix, status: r.status, expiraEm: r.expira_em, pagoEm: r.pago_em,
+  resp: r.resp, esporte: r.esporte || undefined, valor: r.valor, valorPix: r.valor_pix, status: r.status, expiraEm: r.expira_em, pagoEm: r.pago_em,
   copia: r.status === 'pendente' ? r.pix_copia : undefined,
   qr: r.status === 'pendente' ? r.pix_qr : undefined,
 });
@@ -442,6 +442,11 @@ async function criarReservaSite(body, ip) {
         qs = [pedida];
       }
       if (!qs) throw Object.assign(new Error('Esse horário acabou de ser ocupado. Escolha outro.'), { status: 409 });
+      const esporte = L.ESPORTES[body.esporte] ? body.esporte : 'beach';
+      const regra = L.regraEsporte(ocDia, L.toMin(r.inicio), L.toMin(r.fim), esporte, qs);
+      if (regra.bloqueio) throw Object.assign(new Error(regra.msg), { status: 409, codigo: 'esporte_bloqueado' });
+      if (regra.aviso && !body.confirmaEsporte) throw Object.assign(new Error(regra.msg), { status: 409, codigo: 'esporte_aviso' });
+      r.esporte = esporte;
       r.quadras_num = qs.join(',');
       r.valor_pix = r.valor;
     } else {
@@ -471,10 +476,10 @@ async function criarReservaSite(body, ip) {
 
     await db.run(
       `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, email, valor, valor_pix, status, origem,
-        mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+        mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num, esporte)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
       [r.id, r.tipo, r.data, r.inicio || null, r.fim || null, r.quadras || 0, r.espaco || null, r.resp, r.telefone, r.email || null,
-        r.valor, r.valor_pix, r.status, r.origem, r.mp_payment_id, r.pix_copia || null, r.pix_qr || null, r.expira_em, r.obs || null, r.criado, r.quadras_num || null],
+        r.valor, r.valor_pix, r.status, r.origem, r.mp_payment_id, r.pix_copia || null, r.pix_qr || null, r.expira_em, r.obs || null, r.criado, r.quadras_num || null, r.esporte || null],
     );
     if (mp.modo() === 'manual') avisos.avisarReserva(r, 'aguardando');
     return { ...publica(r), teste: pix.teste };
@@ -874,7 +879,7 @@ async function main() {
     try { await rotear(req, res); } catch (e) {
       const status = e.status || 500;
       if (status >= 500) console.error(e);
-      if (!res.headersSent) erro(res, status, e.status ? e.message : 'Erro interno. Tente novamente.');
+      if (!res.headersSent) { if (e.codigo) send(res, status, { erro: e.message, codigo: e.codigo }); else erro(res, status, e.status ? e.message : 'Erro interno. Tente novamente.'); }
     }
   }).listen(PORT, () => console.log(`Arena Kanoa reservas na porta ${PORT}`));
   const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message)).then(() => exclusivo(verificarSaldos)).catch((e) => console.error('[saldo]', e.message));

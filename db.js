@@ -76,6 +76,7 @@ async function open() {
     for (const s of SCHEMA) await db.run(s);
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS quadras_num TEXT');
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS grupo TEXT');
+    await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS esporte TEXT');
     return db;
   }
   const { DatabaseSync } = require('node:sqlite');
@@ -91,6 +92,7 @@ async function open() {
   for (const q of SCHEMA) s.exec(q);
   try { s.exec('ALTER TABLE reservas ADD COLUMN quadras_num TEXT'); } catch {}
   try { s.exec('ALTER TABLE reservas ADD COLUMN grupo TEXT'); } catch {}
+  try { s.exec('ALTER TABLE reservas ADD COLUMN esporte TEXT'); } catch {}
   // mudança do Postgres para o disco: copia os dados do banco antigo uma vez só
   if ((process.env.MIGRAR_DE || '').trim()) await migrar(db, process.env.MIGRAR_DE.trim(), require('pg').Pool);
   return db;

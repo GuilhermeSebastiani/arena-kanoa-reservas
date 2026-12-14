@@ -399,6 +399,19 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 .pagto button{border:2px solid #CDB994;background:#fff;border-radius:12px;padding:10px 6px;cursor:pointer;color:var(--ink);font:700 13px var(--body);display:flex;flex-direction:column;gap:2px;align-items:center}
 .pagto button b{font:900 17px var(--display)}
 .pagto button[aria-pressed=true]{border-color:#F46A18;background:#FFF1E4}
+
+.esportes{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 0;background:#fff;border:1px solid var(--line,#E3D7C7);border-radius:14px;padding:10px 12px}
+.esportes>b{font:800 14px var(--body);margin-right:2px}
+.esportes .chip{font-weight:700}
+.modal-av{position:fixed;inset:0;background:rgba(20,14,8,.55);z-index:80;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal-av[hidden]{display:none}
+.modal-av .box{background:#FBF6EC;border-radius:20px;max-width:380px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3);text-align:center}
+.modal-av .ic{font-size:40px}
+.modal-av h3{margin:6px 0 8px;font:900 19px var(--display);text-transform:uppercase;color:#B3261E}
+.modal-av p{margin:0 0 16px;line-height:1.45}
+.modal-av .bts{display:grid;gap:8px}
+.modal-av button{border:0;border-radius:99px;padding:13px;font:800 15px var(--body);cursor:pointer}
+.modal-av .sim{background:#F46A18;color:#fff}.modal-av .nao{background:#EFE6D6;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -425,6 +438,11 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
     <div class="sub-esp" id="sub-quadra" role="group" aria-label="Tipo de aluguel da quadra">
       <button type="button" data-modo="avulso" aria-pressed="true"><b>Avulso</b><small id="sq-avulso">Um dia só</small></button>
       <button type="button" data-modo="fixo" aria-pressed="false"><b>Fixo mensal</b><small id="sq-fixo">Toda semana, o mês todo</small></button>
+    </div>
+    <div class="esportes" id="esportes" role="group" aria-label="Esporte"><b>Esporte:</b>
+      <button type="button" class="chip" data-esp-sel="beach" aria-pressed="true">🎾 Beach tennis</button>
+      <button type="button" class="chip" data-esp-sel="volei" aria-pressed="false">🏐 Vôlei</button>
+      <button type="button" class="chip" data-esp-sel="futevolei" aria-pressed="false">⚽ Futevôlei</button>
     </div>
     <details class="filtro" id="filtro">
       <summary>🔎 Procurar por horário <span style="font-weight:500;color:var(--muted)">(opcional)</span></summary>
@@ -551,6 +569,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
   <button class="gal-seta prox" id="gal-prox" aria-label="Próxima foto">›</button>
   <div class="gal-pontos" id="gal-pontos"></div>
 </div>
+<div class="modal-av" id="modal-av" hidden role="dialog" aria-modal="true"><div class="box"><div class="ic" id="mav-ic">⚠️</div><h3 id="mav-t"></h3><p id="mav-p"></p><div class="bts" id="mav-b"></div></div></div>
 <footer>Arena Kanoa · Parque das Roseiras · Sete Quedas-MS</footer>
 
 <script>
@@ -562,13 +581,13 @@ const fmtDur = (m) => m % 60 ? `${Math.floor(m/60)}h${m%60}` : `${m/60}h`;
 const fmtData = (d) => { const [y,m,dd] = d.split('-'); const w = new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR',{weekday:'long'}); return `${w}, ${dd}/${m}/${y}`; };
 const somaMin = (hhmm, min) => { const [h,m] = hhmm.split(':').map(Number); const t = h*60+m+min; return `${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`; };
 
-const st = { filtro: null, pagarTotal: false, modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
+const st = { esporte: 'beach', esOk: null, filtro: null, pagarTotal: false, modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
 const guarda = { get(){ try { return localStorage.getItem('arena_reserva'); } catch { return null; } }, set(v){ try { v ? localStorage.setItem('arena_reserva', v) : localStorage.removeItem('arena_reserva'); } catch {} } };
 
 async function api(url, opts) {
   const r = await fetch(url, opts);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.erro || 'Falha de conexão. Tente de novo.');
+  if (!r.ok) throw Object.assign(new Error(j.erro || 'Falha de conexão. Tente de novo.'), { codigo: j.codigo });
   return j;
 }
 
@@ -672,7 +691,7 @@ async function escolherDia(data) {
   await carregarDia();
   if (st.tipo === 'quadra' && st.filtro) {
     const [h1, m1] = st.filtro.inicio.split(':').map(Number), [h2, m2] = st.filtro.fim.split(':').map(Number);
-    st.quadras = st.filtro.quadras; st.inicio = st.filtro.inicio; st.dur = (h2 * 60 + m2) - (h1 * 60 + m1); st.durAtalho = null; renderDia();
+    st.quadras = st.filtro.quadras; st.inicio = st.filtro.inicio; st.dur = (h2 * 60 + m2) - (h1 * 60 + m1); st.durAtalho = null; renderDia(); checaEsporte('tempo');
   }
   if (st.tipo === 'evento' && st.espacoPref && st.dia && st.dia.eventos.some((e) => e.espaco === st.espacoPref && e.livre)) { st.espaco = st.espacoPref; renderDia(); }
   (st.tipo === 'quadra' ? $('#bloco-quadra') : $('#bloco-evento')).scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -833,7 +852,7 @@ function tocarGrade(hora, c) {
     if (dur < menorDur()) { dur = menorDur(); aviso(`O mínimo é ${fmtDur(dur)}.`, true); }
     if (dur > maiorDur()) { aviso(`O máximo pelo site é ${fmtDur(maiorDur())}. Para mais tempo, fale com a gente no Direct.`); return; }
     if (!livreEm(st.inicio, dur, st.quadraEscolhida || c)) { aviso(`Tem horário reservado no meio. Escolha um fim antes dele.`); return; }
-    st.dur = dur; renderDia(); return;
+    st.dur = dur; renderDia(); checaEsporte('tempo'); return;
   }
   // novo começo
   if (passou(hora)) return;
@@ -859,6 +878,7 @@ function escolherDur(m) {
     else aviso(`Não cabem ${fmtDur(m)} a partir das ${st.inicio}. Escolha outro horário de começo.`);
   }
   renderDia();
+  if (st.inicio && st.dur) checaEsporte('tempo');
 }
 
 // ---- galeria de fotos da quadra (botão de câmera no topo da coluna)
@@ -937,6 +957,7 @@ function subEsp() {
   $('#titulo-dia').hidden = fx; $('#cal-card').hidden = fx;
   $('#nota-30').hidden = !(st.tipo === 'quadra' && !fx);
   $('#filtro').hidden = !(st.tipo === 'quadra' && !fx);
+  $('#esportes').hidden = st.tipo !== 'quadra' || fx;
   if (!$('#f-ini').options.length) montaFiltro();
   $('#bloco-fixo').hidden = !fx;
   document.querySelectorAll('#sub-esp button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.pre === st.espacoPref));
@@ -968,6 +989,43 @@ function fundoCal() {
   card.style.setProperty('--fundo-tam', tam); card.style.setProperty('--fundo-op', op);
   card.classList.toggle('logo', logo);
 }
+
+
+// ---- esportes: beach tennis primeiro -> só beach; vôlei/futevôlei primeiro -> libera os 3 com aviso
+const NOME_ESP = { beach: 'beach tennis', volei: 'vôlei', futevolei: 'futevôlei' };
+function modalAv(icone, titulo, texto, botoes) {
+  return new Promise((ok) => {
+    $('#mav-ic').textContent = icone; $('#mav-t').textContent = titulo; $('#mav-p').textContent = texto;
+    $('#mav-b').innerHTML = botoes.map((b, i) => `<button type="button" class="${b.cls}" data-i="${i}">${b.txt}</button>`).join('');
+    $('#modal-av').hidden = false;
+    $('#mav-b').querySelectorAll('button').forEach((bt) => bt.onclick = () => { $('#modal-av').hidden = true; ok(botoes[Number(bt.dataset.i)].v); });
+  });
+}
+function esportesDaOutra() {
+  if (!(st.dia && st.inicio && st.dur)) return [];
+  const usadas = st.quadras >= 2 ? [1, 2] : quadrasPrevistas().map(Number);
+  const ini = toMin(st.inicio), fim = ini + st.dur, out = [];
+  for (const l of st.dia.grade || []) { const t = toMin(l.hora); if (t < ini || t >= fim) continue; for (const c of [1, 2]) if (!usadas.includes(c) && l[`e${c}`]) out.push(l[`e${c}`]); }
+  return [...new Set(out)];
+}
+async function checaEsporte(origem) {
+  const outros = esportesDaOutra();
+  if (!outros.length) return true;
+  const chave = `${st.data}|${st.inicio}|${st.dur}|${st.quadras}|${st.esporte}`;
+  if (st.esporte !== 'beach' && outros.includes('beach')) {
+    await modalAv('🎾', 'Quadra alugada para beach tennis', 'Nesse horário a outra quadra está alugada para beach tennis, então é permitido somente o aluguel para beach tennis.', [{ txt: 'Entendi', cls: 'sim', v: 1 }]);
+    if (origem === 'esporte') { st.esporte = 'beach'; marcaEsporte(); } else { st.inicio = null; st.dur = null; }
+    renderDia(); return false;
+  }
+  const dif = outros.filter((e) => e !== 'beach' && e !== st.esporte);
+  if (st.esporte === 'beach' && dif.length && st.esOk !== chave) {
+    const sim = await modalAv('⚽', 'Atenção', `A outra quadra está alugada para ${dif.map((e) => NOME_ESP[e]).join(' e ')} nesse horário. Você quer alugar mesmo assim?`, [{ txt: 'Sim, quero alugar', cls: 'sim', v: true }, { txt: 'Escolher outro horário', cls: 'nao', v: false }]);
+    if (sim) st.esOk = chave; else { st.inicio = null; st.dur = null; renderDia(); return false; }
+  }
+  return true;
+}
+function marcaEsporte() { document.querySelectorAll('[data-esp-sel]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.espSel === st.esporte)); }
+document.querySelectorAll('[data-esp-sel]').forEach((b) => b.onclick = async () => { st.esporte = b.dataset.espSel; st.esOk = null; marcaEsporte(); if (st.inicio && st.dur) await checaEsporte('esporte'); renderDia(); });
 
 // ---- filtro por horário (quadra avulsa)
 function montaFiltro() {
@@ -1085,7 +1143,7 @@ function linhasResumo() {
   if (st.tipo === 'quadra') {
     const v = preco(st.quadras, st.dur);
     const qs = quadrasPrevistas();
-    return { html: `<div><b>${fmtData(st.data)}</b></div><div>${qs.length ? nomeQuadras(qs) : `${st.quadras} quadra${st.quadras>1?'s':''}`} · ${st.inicio} às ${somaMin(st.inicio, st.dur)} (${fmtDur(st.dur)})</div><div class="total">${brl(v)}</div>`, pix: v };
+    return { html: `<div><b>${fmtData(st.data)}</b></div><div>${qs.length ? nomeQuadras(qs) : `${st.quadras} quadra${st.quadras>1?'s':''}`} · ${st.inicio} às ${somaMin(st.inicio, st.dur)} (${fmtDur(st.dur)})</div><div>Esporte: ${NOME_ESP[st.esporte][0].toUpperCase() + NOME_ESP[st.esporte].slice(1)}</div><div class="total">${brl(v)}</div>`, pix: v };
   }
   const e = st.dia.eventos.find((x) => x.espaco === st.espaco);
   const nome = st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque';
@@ -1107,7 +1165,7 @@ $('#btn-pix').onclick = async () => {
   err.hidden = true;
   const body = { tipo: st.tipo, data: st.data, nome: $('#nome').value.trim(), telefone: $('#tel').value.trim(), email: '' };
   if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens });
-  else if (st.tipo === 'quadra') Object.assign(body, { dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null });
+  else if (st.tipo === 'quadra') Object.assign(body, { esporte: st.esporte, confirmaEsporte: !!st.esOk, dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null });
   else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim(), pagarTotal: !!st.pagarTotal });
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }
   if (body.telefone.replace(/\D/g,'').length < 10) { err.textContent = 'Informe um telefone com DDD.'; err.hidden = false; return; }
@@ -1117,6 +1175,8 @@ $('#btn-pix').onclick = async () => {
     guarda.set(r.id);
     mostrarPix(r);
   } catch (e) {
+    if (e.codigo === 'esporte_aviso') { btn.disabled = false; renderResumo(); const sim = await modalAv('⚽', 'Atenção', e.message, [{ txt: 'Sim, quero alugar', cls: 'sim', v: true }, { txt: 'Escolher outro horário', cls: 'nao', v: false }]); if (sim) { st.esOk = `${st.data}|${st.inicio}|${st.dur}|${st.quadras}|${st.esporte}`; $('#btn-pix').click(); } return; }
+    if (e.codigo === 'esporte_bloqueado') { btn.disabled = false; renderResumo(); await modalAv('🎾', 'Quadra alugada para beach tennis', e.message, [{ txt: 'Entendi', cls: 'sim', v: 1 }]); return; }
     err.textContent = e.message; err.hidden = false;
     btn.disabled = false; renderResumo();
     if (modoFixo()) { cotar(); return; }

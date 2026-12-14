@@ -27,7 +27,9 @@ function texto(r, motivo) {
   const linhas = [cab];
   if (quadra) {
     const qs = r.quadras_num ? `Quadra ${String(r.quadras_num).replace(',', ' e ')}` : `${r.quadras} quadra(s)`;
+    const esp = { beach: '🎾 Beach tennis', volei: '🏐 Vôlei', futevolei: '⚽ Futevôlei' }[r.esporte || 'beach'];
     linhas.push(`${qs} · ${dataBR(r.data)} · ${r.inicio} às ${r.fim}`);
+    linhas.push(esp);
   } else {
     linhas.push(`${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${r.datasTxt ? r.datasTxt : dataBR(r.data)}`);
   }
