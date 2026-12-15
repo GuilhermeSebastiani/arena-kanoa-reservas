@@ -126,6 +126,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .partes-lista li{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px}
 .partes-lista .ok{color:#14613F;font-weight:800}.partes-lista .pend{color:#B3261E;font-weight:800}
 .partes-lista button{border:1px solid #E5D8BF;background:#fff;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:800;cursor:pointer}
+.isentar{margin-bottom:12px}.isentar .isl{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.isentar input{flex:1;min-width:220px;padding:11px;border:2px solid #E5D8BF;border-radius:12px}
 .busca input{width:100%;padding:12px 14px;border:2px solid #E5D8BF;border-radius:14px;font-size:15px;margin-bottom:12px;background:#fff}
 .linkpix{margin-top:12px;background:#E3F4EC;border-radius:12px;padding:12px;font-size:14px;word-break:break-all}
 .linkpix .bts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
@@ -155,6 +156,8 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   <div id="aviso-manual" class="teste" hidden>PIX manual: o cliente paga na chave da Arena. Confira o extrato e clique em <b>Marcar pago</b>. Reserva que passou do prazo sem pagamento aparece como <i>expirada</i> e libera o horário.</div>
 
   <section id="aba-agenda">
+    <div class="card isentar"><b>🎾 Vai jogar e é dono?</b> <small class="vazio">Se te colocaram como pagador numa reserva dividida, cole aqui o link do PIX que mandaram pra você: ele fica como "não paga" e o valor é descontado.</small>
+      <div class="isl"><input id="is-link" placeholder="reservas.arenakanoa.com.br/parte/..."><button class="b pri" id="is-btn" type="button">Não pago (sou dono)</button></div><div class="msg" id="is-msg"></div></div>
     <div class="busca"><input id="busca" type="search" placeholder="🔎 Procurar reserva por nome, telefone ou pagador (inclui as antigas)"></div>
     <div class="resumo" id="resumo"></div>
     <div id="lista"></div>
@@ -414,6 +417,20 @@ async function carregarAgenda() {
   }).join('') : '<p class="vazio">Nenhuma reserva nos próximos 60 dias.</p>';
   bindAcoes();
 }
+async function isentar(confirmaGrupo) {
+  const link = $('#is-link').value.trim(); const m = $('#is-msg');
+  if (!link) return;
+  try {
+    const j = await api('/admin/api/isentar', { method: 'POST', body: JSON.stringify({ link, confirmaGrupo }) });
+    m.className = 'msg ok';
+    m.textContent = j.ja ? `${j.nome} já estava quitado nessa reserva.` : `✅ Pronto: ${j.nome} não paga (${brl(j.valor)} descontados) · ${fmtDia(j.reserva.data)} ${j.reserva.inicio}–${j.reserva.fim} · reserva de ${j.reserva.resp}`;
+    $('#is-link').value = ''; carregarAgenda();
+  } catch (e) {
+    if (e.codigo === 'grupo' && confirm(e.message)) return isentar(true);
+    m.className = 'msg err'; m.textContent = e.message;
+  }
+}
+$('#is-btn').onclick = () => isentar(false);
 let buscaT = null;
 async function buscar() {
   const t = $('#busca').value.trim();
@@ -432,7 +449,7 @@ function partesHtml(r) {
   let ps = null; try { ps = JSON.parse(r.partes || 'null'); } catch {}
   if (!Array.isArray(ps) || !ps.length) return '';
   const gerado = ps.some((x) => x.pixId);
-  return `<ul class="partes-lista">${ps.map((x, i) => `<li><span class="${x.status === 'pago' ? 'ok' : 'pend'}">${x.status === 'pago' ? '✅' : '⏳'} ${esc(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status !== 'pago' ? `${gerado ? `<button data-cp-parte="${r.id}/${i}">Copiar link</button>` : ''}<button data-parte-pago="${r.id}" data-i="${i}" data-nome="${esc(x.nome)}">Marcar pago</button>` : ''}</li>`).join('')}</ul>${gerado && ps.some((x) => x.status !== 'pago') ? `<button class="b" data-grupo="${r.id}" style="margin-top:6px">Copiar mensagem para o grupo</button>` : ''}`;
+  return `<ul class="partes-lista">${ps.map((x, i) => `<li><span class="${['pago','isento'].includes(x.status) ? 'ok' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'isento' ? '🎾' : x.status === 'transferida' ? '↪' : '⏳'} ${esc(x.nome)}${x.status === 'isento' ? ' (dono, não paga)' : ''}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status === 'pendente' ? `${gerado ? `<button data-cp-parte="${r.id}/${i}">Copiar link</button>` : ''}<button data-parte-pago="${r.id}" data-i="${i}" data-nome="${esc(x.nome)}">Marcar pago</button>` : ''}</li>`).join('')}</ul>${gerado && ps.some((x) => x.status !== 'pago') ? `<button class="b" data-grupo="${r.id}" style="margin-top:6px">Copiar mensagem para o grupo</button>` : ''}`;
 }
 function msgGrupo(r) {
   const ps = JSON.parse(r.partes);
