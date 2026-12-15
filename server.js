@@ -542,12 +542,17 @@ async function criarReservaSite(body, ip) {
       if (body.dividir && typeof body.dividir === 'object') {
         const N = Math.floor(Number(body.dividir.jogadores) || 0);
         if (N < 2 || N > 20) throw Object.assign(new Error('Para dividir, informe de 2 a 20 jogadores.'), { status: 400 });
-        const ps = (Array.isArray(body.dividir.partes) ? body.dividir.partes : []).slice(0, 20).map((x, k) => ({ nome: (k === 0 ? nome : String(x.nome || '').trim()).slice(0, 60), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)) }));
+        const ps = (Array.isArray(body.dividir.partes) ? body.dividir.partes : []).slice(0, 20).map((x, k) => {
+          // a 1ª linha é sempre de quem reserva (pode ter mais gente junto: "Fulano e Ciclano")
+          let n = String(x.nome || '').trim(); if (k === 0 && !n.toLowerCase().startsWith(nome.toLowerCase())) n = nome;
+          const nomes = (Array.isArray(x.nomes) ? x.nomes : []).map((y) => String(y || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+          return { nome: n.slice(0, 120), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)), ...(nomes.length ? { nomes } : {}) };
+        });
         if (ps.length < 2 || ps.some((x) => x.nome.length < 2)) throw Object.assign(new Error('Coloque o nome de cada pagador.'), { status: 400 });
         const soma = ps.reduce((t, x) => t + x.pessoas, 0);
         if (soma !== N) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${N} jogando. Confira.`), { status: 400 });
         const por = L.round2(r.valor / N);
-        r.partes = ps.map((x) => ({ nome: x.nome, pessoas: x.pessoas, valor: L.round2(por * x.pessoas), status: 'pendente' }));
+        r.partes = ps.map((x) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes ? { nomes: x.nomes } : {}), valor: L.round2(por * x.pessoas), status: 'pendente' }));
         r.valor = L.round2(r.partes.reduce((t, x) => t + x.valor, 0)); r.valor_pix = 0;
         r.obs = `Dividido entre ${N} jogadores · ${reais(por)} por pessoa`;
       }

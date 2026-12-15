@@ -311,6 +311,14 @@ textarea{min-height:90px;resize:vertical}
 .dv-pg input,.dv-pg select{margin:0!important}
 .dv-pg .voce{padding:12px;border-radius:12px;background:#F4EEE2;font-weight:700;font-size:14px}
 .dv-pg button{border:0;background:#FBE3E1;color:#B3261E;border-radius:10px;height:40px;font-weight:900}
+.dvl{display:grid;grid-template-columns:24px 1fr auto;gap:8px;margin-top:8px;align-items:center}
+.dvl .n{font-weight:900;color:#B08B5B;text-align:center}
+.dvl .ns{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.dvl .ns>*{flex:1 1 150px;margin:0!important}
+.dvl .fixo{padding:12px;border-radius:12px;background:#F4EEE2;font-weight:800;font-size:14px}
+.dvl input.b{background:#FFFDF9;border-style:dashed}
+.dvl .mais1{flex:0 0 auto!important;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:10px 12px;font-weight:800;cursor:pointer;white-space:nowrap;font-size:13px}
+.dvl .v{font-weight:900;white-space:nowrap;font-size:14px}
+@media (max-width:480px){.dvl{grid-template-columns:20px 1fr}.dvl .v{grid-column:2;font-size:13px;margin-top:-4px}}
 .dv-mais{margin-top:8px;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:9px 12px;font-weight:800;width:100%}
 .dv-sit{font-size:13px;margin:8px 0}
 .partes{text-align:left;background:#FBF6EC;border-radius:16px;padding:14px;margin:12px 0}
@@ -551,9 +559,8 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
         <div id="dv-campos" hidden>
           <label for="dv-n">Quantas pessoas vão jogar</label>
           <input id="dv-n" type="number" min="2" max="20" inputmode="numeric" placeholder="ex: 4">
-          <label>Quem paga <span>(cada linha é um PIX · dá para juntar 2 ou mais pessoas num PIX só)</span></label>
+          <label>Quem paga <span>(cada linha é um PIX · use "+ pessoa" para juntar mais gente no mesmo PIX)</span></label>
           <div id="dv-lista"></div>
-          <button type="button" class="dv-mais" id="dv-mais">+ Adicionar pagador</button>
           <div class="dv-sit" id="dv-sit"></div>
           <div class="nota">Quem reserva é responsável pelo valor total. O horário fica segurado por 30 minutos até o primeiro PIX; depois que alguém paga, a quadra é sua e a galera tem 1 hora para pagar. O que faltar aparece para você pagar.</div>
         </div>
@@ -1215,38 +1222,61 @@ function renderResumo() {
 }
 
 // ---------- dividir o pagamento ----------
-function dvLinha(nome = '', pessoas = 1, voce = false) {
-  const d = document.createElement('div'); d.className = 'dv-pg';
-  d.innerHTML = `${voce ? '<div class="voce" id="dv-voce">Seu nome</div>' : `<input placeholder="ex: Fulano e Ciclano" maxlength="60" value="${escH(nome)}">`}<select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select>${voce ? '<span></span>' : '<button type="button" aria-label="Tirar">✕</button>'}`;
-  const inp = voce ? null : d.querySelector('input'); const sel = d.querySelector('select');
-  if (inp) inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && !sel.dataset.mexeu) sel.value = String(Math.min(sel.options.length, inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length)); dvConta(); };
-  sel.onchange = () => { sel.dataset.mexeu = '1'; dvConta(); };
-  if (!voce) d.querySelector('button').onclick = () => { d.remove(); dvConta(); };
-  $('#dv-lista').appendChild(d); return d;
+// cada linha é um PIX: o nome e lacunas para mais gente no mesmo PIX ("+ pessoa" abre outra).
+// Cada nome a mais tira uma linha do fim. Linha sem nome fica no PIX de quem reserva.
+const dv = { ex0: [''], pg: [], sig: '', excesso: 0 };
+const dvCheios = (ex) => ex.filter((x) => String(x).trim()).length;
+function dvAjusta(N) {
+  const livres = N - 1 - dvCheios(dv.ex0);
+  const soma = () => dv.pg.reduce((t, x) => t + 1 + dvCheios(x.ex), 0);
+  while (soma() > livres) { const k = [...dv.pg.keys()].reverse().find((i) => !dv.pg[i].a.trim() && !dvCheios(dv.pg[i].ex)); if (k === undefined) break; dv.pg.splice(k, 1); }
+  while (soma() < livres) dv.pg.push({ a: '', ex: [''] });
+  dv.excesso = Math.max(0, soma() - livres);
 }
-function dvPagadores() { return [...document.querySelectorAll('#dv-lista .dv-pg')].map((d, k) => ({ nome: k === 0 ? $('#nome').value.trim() : d.querySelector('input').value.trim(), pessoas: Number(d.querySelector('select').value) })); }
+function dvRender(N, por) {
+  dvAjusta(N);
+  const meu = $('#nome').value.trim() || 'Seu nome';
+  const sig = JSON.stringify([meu, dv.ex0.map((x) => !!x.trim()), dv.pg.map((x) => x.ex.map((y) => !!y.trim())), por]);
+  const lista = $('#dv-lista');
+  if (sig === dv.sig) return; dv.sig = sig;
+  let i = 0;
+  const vx = (n) => brl(Math.round(por * n * 100) / 100);
+  const extras = (ex, k) => ex.map((v, j) => `<input class="b" data-x="${k}:${j}" maxlength="40" placeholder="+ mais alguém no mesmo PIX" value="${escH(v)}">`).join('') + `<button type="button" class="mais1" data-mais="${k}">+ pessoa</button>`;
+  const linha = (k, primeiro, ex) => `<div class="dvl"><span class="n">${++i}</span><div class="ns">${primeiro}${extras(ex, k)}</div><span class="v">${vx(1 + dvCheios(ex))}</span></div>`;
+  const ae = document.activeElement; const foco = ae && lista.contains(ae) ? (ae.dataset.a !== undefined ? `[data-a="${ae.dataset.a}"]` : ae.dataset.x ? `[data-x="${ae.dataset.x}"]` : null) : null;
+  lista.innerHTML = linha('r', `<div class="fixo">${escH(meu)}</div>`, dv.ex0) + dv.pg.map((x, k) => linha(k, `<input data-a="${k}" maxlength="40" placeholder="Nome" value="${escH(x.a)}">`, x.ex)).join('');
+  const exDe = (k) => k === 'r' ? dv.ex0 : dv.pg[+k].ex;
+  lista.querySelectorAll('[data-a]').forEach((inp) => inp.oninput = () => { dv.pg[+inp.dataset.a].a = inp.value; dvResumo(); });
+  lista.querySelectorAll('[data-x]').forEach((inp) => inp.oninput = () => {
+    const [k, j] = inp.dataset.x.split(':'); const ex = exDe(k); const antes = !!ex[+j].trim(); ex[+j] = inp.value;
+    if (antes !== !!inp.value.trim()) { dvConta(); const el = lista.querySelector(`[data-x="${inp.dataset.x}"]`); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } else dvResumo();
+  });
+  lista.querySelectorAll('[data-mais]').forEach((bt) => bt.onclick = () => { const ex = exDe(bt.dataset.mais); ex.push(''); dv.sig = ''; dvConta(); const el = lista.querySelector(`[data-x="${bt.dataset.mais}:${ex.length - 1}"]`); if (el) el.focus(); });
+  if (foco) { const el = lista.querySelector(foco); if (el) el.focus(); }
+}
+// o que vai para o servidor: cada PIX com o nome ("Fulano e Ciclano") e quantas pessoas cobre; linhas sem nome ficam com quem reserva
+function dvPagadores() {
+  const junta = (...a) => a.map((x) => String(x || '').trim()).filter(Boolean);
+  const nomeDe = (n) => n.length > 2 ? `${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}` : n.join(' e ');
+  const eu = junta($('#nome').value, ...dv.ex0); const out = [{ nome: nomeDe(eu), nomes: eu, pessoas: Math.max(1, eu.length) }];
+  for (const x of dv.pg) { const n = junta(x.a, ...x.ex); if (!x.a.trim()) { out[0].pessoas += 1 + dvCheios(x.ex); continue; } out.push({ nome: nomeDe(n), nomes: n, pessoas: n.length }); }
+  return out;
+}
 function dvAtivo() { return !$('#dividir-box').hidden && $('#dv-on').checked; }
-// a escolha de "quantas pessoas" de cada pagador vai de 1 até o total de jogadores
-function opcoesPessoas(sel, max) {
-  const atual = Number(sel.value) || 1; max = Math.max(1, Math.min(20, max || 6));
-  if (sel.options.length === max) return;
-  sel.innerHTML = Array.from({ length: max }, (_, k) => `<option value="${k + 1}">${k + 1} pessoa${k ? 's' : ''}</option>`).join('');
-  sel.value = String(Math.min(atual, max));
-}
-function dvConta() {
-  document.querySelectorAll('#dv-lista select').forEach((x) => opcoesPessoas(x, Number($('#dv-n').value) || 6));
-  const el = $('#dv-sit'); if (!dvAtivo()) { el.innerHTML = ''; renderResumo(); return; }
-  if ($('#dv-voce')) $('#dv-voce').textContent = $('#nome').value.trim() || 'Seu nome';
-  const total = preco(st.quadras, st.dur); const N = Number($('#dv-n').value) || 0; const ps = dvPagadores();
-  if (N < 2) { el.innerHTML = 'Informe quantas pessoas vão jogar.'; renderResumo(); return; }
-  const por = Math.round(total / N * 100) / 100; const soma = ps.reduce((t, x) => t + x.pessoas, 0);
-  const lista = ps.map((x, k) => `${k === 0 ? escH(x.nome || 'Seu nome') : escH(x.nome || '?')}: <b>${brl(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ');
-  el.innerHTML = `${brl(total)} ÷ ${N} = <b>${brl(por)}</b> por pessoa<br>${soma === N ? '✅ ' : `<span style="color:#B3261E;font-weight:800">Os pagadores somam ${soma}, mas são ${N} jogando.</span><br>`}${lista}`;
+function dvResumo() {
+  const total = preco(st.quadras, st.dur); const N = Number($('#dv-n').value) || 0; const por = Math.round(total / N * 100) / 100;
+  const ps = dvPagadores(); const sem = dv.pg.filter((x) => !x.a.trim()).length;
+  $('#dv-sit').innerHTML = `${brl(total)} ÷ ${N} = <b>${brl(por)}</b> por pessoa<br>${dv.excesso ? `<span style="color:#B3261E;font-weight:800">Tem ${dv.excesso} nome${dv.excesso > 1 ? 's' : ''} a mais que o número de jogadores. Aumente "Quantas pessoas vão jogar" ou tire um nome.</span><br>` : ''}${ps.length} PIX: ${ps.map((x) => `${escH(x.nome || 'Seu nome')} <b>${brl(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ')}${sem ? `<br><small>${sem} linha${sem > 1 ? 's' : ''} sem nome: ${sem > 1 ? 'ficam' : 'fica'} no seu PIX.</small>` : ''}`;
   renderResumo();
 }
-$('#dv-on').onchange = () => { $('#dv-campos').hidden = !$('#dv-on').checked; if ($('#dv-on').checked && !$('#dv-lista').children.length) { dvLinha('', 1, true); dvLinha(); } dvConta(); };
+function dvConta() {
+  const el = $('#dv-sit'); if (!dvAtivo()) { el.innerHTML = ''; renderResumo(); return; }
+  const total = preco(st.quadras, st.dur); const N = Math.min(20, Number($('#dv-n').value) || 0);
+  if (N < 2) { $('#dv-lista').innerHTML = ''; dv.sig = ''; el.innerHTML = 'Informe quantas pessoas vão jogar.'; renderResumo(); return; }
+  dvRender(N, Math.round(total / N * 100) / 100); dvResumo();
+}
+$('#dv-on').onchange = () => { $('#dv-campos').hidden = !$('#dv-on').checked; dv.sig = ''; dvConta(); };
 $('#dv-n').oninput = dvConta; $('#nome').addEventListener('input', () => { if (dvAtivo()) dvConta(); });
-$('#dv-mais').onclick = () => { dvLinha().querySelector('input').focus(); dvConta(); };
 function msgGrupoSite(r) {
   const p = r.partes; const onde = `${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : 'Quadra'} · ${fmtData(r.data)} · ${r.inicio} às ${r.fim}`;
   return [`🎾 ${onde}`, `${brl(p.porPessoa)} por pessoa · PIX de cada um (toque no link para pagar):`, ...p.lista.filter((x) => !x.restante).map((x) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${x.i}`}`), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
@@ -1282,7 +1312,7 @@ $('#btn-pix').onclick = async () => {
   err.hidden = true;
   const body = { tipo: st.tipo, data: st.data, nome: $('#nome').value.trim(), telefone: $('#tel').value.trim(), email: '' };
   if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens });
-  else if (st.tipo === 'quadra') Object.assign(body, { esporte: st.esporte, confirmaEsporte: !!st.esOk, dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null }, dvAtivo() ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
+  else if (st.tipo === 'quadra') Object.assign(body, { esporte: st.esporte, confirmaEsporte: !!st.esOk, dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null }, dvAtivo() && dvPagadores().length > 1 ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
   else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim(), pagarTotal: !!st.pagarTotal });
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }
   if (body.telefone.replace(/\D/g,'').length < 10) { err.textContent = 'Informe um telefone com DDD.'; err.hidden = false; return; }
