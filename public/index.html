@@ -589,6 +589,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
       <button class="btn" id="btn-copiar" type="button">Copiar código PIX</button>
       <div class="status"><span class="dot"></span><span id="status-txt">Aguardando pagamento…</span></div>
       <div class="partes" id="partes-pix" hidden></div>
+      <button type="button" class="btn sec" id="btn-quem-paga" hidden style="margin-top:10px">✏️ Mudar quem paga</button>
       <div class="resumo" id="resumo-pix" style="text-align:left"></div>
       <button class="btn sec" id="btn-simular" type="button" hidden>Simular pagamento (teste)</button>
       <div class="contatos" id="contatos-pix"></div>
@@ -1300,6 +1301,37 @@ function msgGrupoSite(r) {
   const p = r.partes; const onde = `${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : 'Quadra'} · ${fmtData(r.data)} · ${r.inicio} às ${r.fim}`;
   return [`🎾 ${onde}`, `${brl(p.porPessoa)} por pessoa · PIX de cada um (toque no link para pagar):`, ...p.lista.filter((x) => !x.restante).map((x) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${x.i}`}`), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
 }
+// janela "Mudar quem paga": cada linha é um PIX; a 1ª é de quem reservou; "+ pessoa" junta gente no mesmo PIX
+function mudarQuemPaga(r) {
+  const eu = r.respCompleto || r.resp || 'Você';
+  const linhas = r.partes ? r.partes.lista.filter((x) => !x.restante).map((x, k) => { const ns = String(x.nome).split(/\s*,\s*|\s+e\s+/i).filter(Boolean); return k === 0 ? { eu: true, extras: ns.slice(1) } : { nomes: ns }; }) : [{ eu: true, extras: [] }];
+  if (!linhas[0] || !linhas[0].eu) linhas.unshift({ eu: true, extras: [] });
+  let m = $('#mqp'); if (!m) { m = document.createElement('div'); m.id = 'mqp'; m.className = 'modal-av'; document.body.appendChild(m); }
+  const total = Number(r.valor) || 0;
+  const render = () => {
+    const N = linhas.reduce((t, l) => t + (l.eu ? 1 + l.extras.filter((x) => x.trim()).length : l.nomes.filter((x) => x.trim()).length), 0);
+    const por = N ? Math.round(total / N * 100) / 100 : 0;
+    m.innerHTML = `<div class="box" style="text-align:left;max-height:88vh;overflow:auto"><b style="font-size:18px">✏️ Quem paga o mês</b>
+      <p style="margin:6px 0 10px;font-size:14px">Total ${brl(total)} · ${N} pessoa${N > 1 ? 's' : ''} · <b>${brl(por)}</b> cada. Cada linha é um PIX.</p>
+      ${linhas.map((l, i) => `<div class="dvl" style="grid-template-columns:46px 1fr"><span class="n">PIX ${i + 1}</span><div class="ns">${l.eu ? `<div class="fixo">${escH(eu)}</div>${l.extras.map((x, j) => `<input data-e="${j}" value="${escH(x)}" placeholder="Nome">`).join('')}` : l.nomes.map((x, j) => `<input data-l="${i}" data-j="${j}" value="${escH(x)}" placeholder="Nome">`).join('')}<button type="button" class="mais1" data-mais="${i}">+ pessoa</button>${i ? `<button type="button" class="mais1" data-tira="${i}" style="color:#B3261E">✕</button>` : ''}</div></div>`).join('')}
+      <button type="button" class="mais1" id="mqp-pix" style="margin-top:8px;width:100%">+ PIX de outra pessoa</button>
+      <div class="erro" id="mqp-erro" hidden style="margin-top:8px"></div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn" id="mqp-ok">Salvar e gerar os PIX</button><button type="button" class="btn sec" id="mqp-x">Voltar</button></div></div>`;
+    m.querySelectorAll('[data-e]').forEach((i) => { i.oninput = () => { linhas[0].extras[i.dataset.e] = i.value; }; i.onchange = render; });
+    m.querySelectorAll('[data-l]').forEach((i) => { i.oninput = () => { linhas[i.dataset.l].nomes[i.dataset.j] = i.value; }; i.onchange = render; });
+    m.querySelectorAll('[data-mais]').forEach((b) => b.onclick = () => { const l = linhas[b.dataset.mais]; (l.eu ? l.extras : l.nomes).push(''); render(); });
+    m.querySelectorAll('[data-tira]').forEach((b) => b.onclick = () => { linhas.splice(Number(b.dataset.tira), 1); render(); });
+    $('#mqp-pix').onclick = () => { linhas.push({ nomes: [''] }); render(); const ins = m.querySelectorAll('[data-l]'); if (ins.length) ins[ins.length - 1].focus(); };
+    $('#mqp-x').onclick = () => { m.hidden = true; };
+    $('#mqp-ok').onclick = async () => {
+      const junta = (ns) => { ns = ns.map((x) => x.trim()).filter(Boolean); return ns.length > 2 ? `${ns.slice(0, -1).join(', ')} e ${ns[ns.length - 1]}` : ns.join(' e '); };
+      const partes = linhas.map((l) => { const ns = l.eu ? [eu, ...l.extras] : l.nomes; const v = ns.map((x) => x.trim()).filter(Boolean); return { nome: junta(v), nomes: v, pessoas: v.length }; }).filter((x) => x.pessoas);
+      try { const nr = await api(`/api/reservas/${r.id}/dividir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jogadores: partes.reduce((t, x) => t + x.pessoas, 0), partes }) }); m.hidden = true; mostrarPix(nr); }
+      catch (e) { $('#mqp-erro').textContent = e.message; $('#mqp-erro').hidden = false; }
+    };
+  };
+  m.hidden = false; render();
+}
 function renderPartes(r, el, vis) {
   const p = r.partes; if (!p) { el.hidden = true; el.innerHTML = ''; return; }
   if (vis === undefined) vis = !!r.parte;
@@ -1380,6 +1412,9 @@ function mostrarPix(r) {
   $('#status-txt').textContent = !r.copia ? 'Fale com a gente no Direct @arenakanoa para combinar o pagamento.' : manual ? 'Depois de pagar, a Arena confere e confirma sua reserva. Pode fechar esta página: ela fica salva neste celular.' : 'Aguardando pagamento…';
   $('#resumo-pix').innerHTML = resumoReserva(r);
   renderPartes(r, $('#partes-pix'));
+  // fixo mensal (ou renovação) ainda sem nenhum pagamento: quem reservou pode trocar, tirar ou pôr gente na divisão
+  const podeMudar = r.fixo && r.status === 'pendente' && !(r.partes && r.partes.lista.some((x) => x.status === 'pago'));
+  $('#btn-quem-paga').hidden = !podeMudar; $('#btn-quem-paga').onclick = () => mudarQuemPaga(r);
   if (r.partes) { $('#passo-pix h2').textContent = 'Pague a sua parte'; $('#status-txt').textContent = r.painel ? 'Pague pelo PIX abaixo. Assim que cair, aparece como pago para a galera.' : 'Pague a sua parte para garantir a quadra. Depois disso, a galera tem 1 hora para pagar: mande o link para eles!'; }
   $('#btn-simular').hidden = !st.cfg.modoTeste;
   $('#contatos-pix').innerHTML = contatos(r, false);

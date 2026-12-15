@@ -173,6 +173,8 @@ async function aplicarPagamento(r, pg) {
     if (livre && quadrasNum && atual.quadras_num && quadrasNum !== atual.quadras_num) await registrar(atual.id, { nome: 'Sistema' }, `PIX pago depois do prazo: passou da Quadra ${String(atual.quadras_num).replace(',', ' e ')} para a Quadra ${quadrasNum.replace(',', ' e ')}`);
     const obs = livre ? atual.obs : `${atual.obs ? atual.obs + ' | ' : ''}PIX pago depois do prazo e o horário já tinha sido ocupado: devolver ou remarcar.`;
     await db.run('UPDATE reservas SET status = $1, pago_em = $2, obs = $3, quadras_num = $4 WHERE id = $5', [status, pg.pagoEm || agora, obs, quadrasNum || null, atual.id]);
+    // pagou o PIX único antigo depois de dividir: o valor todo entrou, então todas as partes ficam pagas
+    { const ps = lerPartes(atual); if (ps && ps.some((x) => !quitada(x))) { ps.forEach((x) => { if (!quitada(x)) Object.assign(x, { status: 'pago', pagoEm: pg.pagoEm || agora, copia: null, qr: null }); }); await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(ps), atual.id]); } }
     console.log(`[pagamento] reserva ${atual.id} -> ${status}`);
     if (atual.grupo) await db.run('UPDATE reservas SET status = $1, pago_em = $2 WHERE grupo = $3 AND id <> $4', [status, pg.pagoEm || agora, atual.grupo, atual.id]);
     const final = await db.get('SELECT * FROM reservas WHERE id = $1', [atual.id]);
@@ -432,8 +434,13 @@ async function verificarRenovacoes() {
     const expiraISO = new Date(expira).toISOString();
     const novo = uid(); const agora = agoraISO();
     const resumo = cot.itens.map((it) => `${it.nomeDia} ${it.inicio}-${it.fim} (${it.quadras} quadra${it.quadras > 1 ? 's' : ''})`).join('; ');
+    // fixo que era dividido: a renovação já vem dividida com as mesmas pessoas (quem reservou pode mudar na página de pagamento)
+    const antigo = rows.find((r) => r.id === g.grupo) || m0;
+    const ps0 = (lerPartes(antigo) || []).filter((x) => !x.restante).map((x) => ({ nome: x.nome, pessoas: Number(x.pessoas) || 1, ...(x.nomes ? { nomes: x.nomes } : {}) }));
+    const dividida = ps0.length >= 2;
     let pix = {};
-    try {
+    if (dividida) pix = { id: 'partes' };
+    else try {
       pix = await mp.criarPix({ reservaId: novo, valor: cot.total, descricao: `Arena Kanoa - renovação do fixo ${mes.slice(5)}/${mes.slice(0, 4)}`, nome: m0.resp,
         email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(expiraISO), notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
     } catch (e) { console.error('[renovação pix]', e.message); continue; }
@@ -444,9 +451,16 @@ async function verificarRenovacoes() {
         `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, email, valor, valor_pix, status, origem,
           mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num, grupo)
          VALUES ($1,'fixo',$2,$3,$4,$5,NULL,$6,$7,NULL,$8,$9,'pendente','site',$10,$11,$12,$13,$14,$15,$16,$17)`,
-        [mestre ? novo : uid(), l.data, l.inicio, l.fim, l.quadras, m0.resp, m0.telefone, valor, mestre ? cot.total : 0, pix.id || null,
+        [mestre ? novo : uid(), l.data, l.inicio, l.fim, l.quadras, m0.resp, m0.telefone, valor, mestre && !dividida ? cot.total : 0, pix.id || null,
           mestre ? (pix.copia || null) : null, mestre ? (pix.qrBase64 || null) : null, expiraISO, `Renovação do fixo ${mes.slice(5)}/${mes.slice(0, 4)}: ${resumo}`, agora, l.quadras_num, novo],
       );
+    }
+    if ((c.quemJoga || {})[g.grupo]) { const c2 = await cfg(); await salvarCfg({ ...c2, quemJoga: { ...(c2.quemJoga || {}), [novo]: c2.quemJoga[g.grupo] } }); }
+    if (dividida) {
+      const N = ps0.reduce((t, x) => t + x.pessoas, 0); const por = L.round2(cot.total / N);
+      const ps = ps0.map((x, k) => ({ ...x, valor: L.round2(por * x.pessoas), status: 'pendente', ...(k === 0 ? { renov: true } : {}) }));
+      await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(ps), novo]);
+      await gerarPixPartesSemTrava(novo);
     }
     ren[g.grupo] = { novo, mes, expira: expiraISO }; mudou = true;
     const mestre = await db.get('SELECT * FROM reservas WHERE id = $1', [novo]);
@@ -740,7 +754,8 @@ async function gerarPixPartesSemTrava(id, soVencidos = false) {
       if (x.pixId && (soVencidos ? x.expira > agora : true) && !(x.expira <= agora)) continue;
       const v = (Number(x.v) || 0) + 1;
       // pelo site: o PIX de cada um vale até o horário do jogo (no máx. 24h); pelo painel: 7 dias
-      const ate = r.origem === 'site' ? new Date(Math.max(Date.now() + 35 * 60e3, Math.min(Date.now() + 864e5, inicioDe(r)))) : new Date(Date.now() + 7 * 864e5);
+      const renov = partes[0] && partes[0].renov && r.status === 'pendente' && r.expira_em;
+      const ate = renov ? new Date(Math.max(Date.now() + 35 * 60e3, Date.parse(r.expira_em))) : r.origem === 'site' ? new Date(Math.max(Date.now() + 35 * 60e3, Math.min(Date.now() + 864e5, inicioDe(r)))) : new Date(Date.now() + 7 * 864e5);
       try {
         const pix = await mp.criarPix({ reservaId: `parte-${r.id}-${i}-${v}`, valor: x.valor, descricao: `Arena Kanoa - ${r.tipo === 'fixo' ? `fixo mensal ${r.data.slice(5, 7)}/${r.data.slice(0, 4)}` : `quadra ${r.data.slice(8)}/${r.data.slice(5, 7)}`} - ${x.nome}`, nome: x.nome,
           email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: ate, notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
@@ -778,7 +793,7 @@ async function aplicarParte(id, i, pagoEm, quem, isento = false) {
       if (!livre) { const c = await cfg(); const outras = (await reservasEntre(r.data, r.data)).filter((x) => x.id !== r.id); const oc = L.ocupacaoDoDia(c, r.data, outras, agoraISO()); const qs = oc.quadrasBloqueadas ? null : L.escolherQuadras(c, oc, L.toMin(r.inicio), L.toMin(r.fim), r.quadras); livre = !!qs; if (qs) novaQ = qs.join(','); }
       // pagou depois dos 5 min e a quadra escolhida foi ocupada, mas a outra está livre: passa para a outra
       if (novaQ && novaQ !== r.quadras_num) { await db.run('UPDATE reservas SET quadras_num = $1 WHERE id = $2', [novaQ, id]); await registrar(id, { nome: 'Sistema' }, `PIX pago depois do prazo: passou para a Quadra ${novaQ.replace(',', ' e ')}`); }
-      const prazo = new Date(Math.min(Date.now() + 3600e3, Math.max(Date.now() + 10 * 60e3, inicioDe(r)))).toISOString();
+      const prazo = partes[0].renov && r.expira_em ? new Date(Math.max(Date.now() + 3600e3, Date.parse(r.expira_em))).toISOString() : new Date(Math.min(Date.now() + 3600e3, Math.max(Date.now() + 10 * 60e3, inicioDe(r)))).toISOString();
       partes[0].prazo = prazo;
       // fixo mensal: as outras datas do mês seguem a mesma situação (se o prazo venceu, confere cada data)
       if (r.grupo && !L.ativa(r, agoraISO())) { const c = await cfg(); for (const x of await db.all('SELECT * FROM reservas WHERE grupo = $1 AND id <> $2', [r.grupo, id])) { const outras = (await reservasEntre(x.data, x.data)).filter((o) => o.id !== x.id && o.grupo !== r.grupo); const oc = L.ocupacaoDoDia(c, x.data, outras, agoraISO()); if (oc.quadrasBloqueadas || !L.escolherQuadras(c, oc, L.toMin(x.inicio), L.toMin(x.fim), x.quadras)) livre = false; } }
@@ -1038,7 +1053,8 @@ async function relatorioMes(c, mes, csv, soTotais) {
     const esp = r.tipo === 'fixo' ? 'fixo mensal' : ({ volei: 'vôlei', futevolei: 'futevôlei' }[r.esporte] || 'beach tennis'); porEsporte[esp] = (porEsporte[esp] || 0) + 1;
     if (!jogou(r)) continue;
     aluga(r.resp, h, r.valor);
-    const ps = lerPartes(r) || (r.tipo === 'fixo' && r.grupo ? partesGrupo[r.grupo] : null);
+    const qjNomes = r.tipo === 'fixo' && (c.quemJoga || {})[r.grupo || r.id];
+    const ps = qjNomes ? [{ nome: qjNomes.join(', '), nomes: qjNomes, pessoas: qjNomes.length, status: 'quemjoga' }] : (lerPartes(r) || (r.tipo === 'fixo' && r.grupo ? partesGrupo[r.grupo] : null));
     if (ps) {
       const linhasP = ps.filter((x) => !x.restante);
       jogadores += linhasP.reduce((t, x) => t + (Number(x.pessoas) || 0), 0);
@@ -1060,7 +1076,7 @@ async function relatorioMes(c, mes, csv, soTotais) {
   // fixos do painel (toda semana) que aconteceram no mês
   const fixos = de > ate ? [] : (await fixosNoPeriodo(c, de, ate, rs)).filter((f) => f.data.startsWith(mes) && !f.cancelado && !f.cedeAoEvento);
   const grupos = {};
-  for (const f of fixos) { const h = (L.toMin(f.fim) - L.toMin(f.inicio)) / 60; const nq = String(f.quadrasNum || '1').split(',').length; if (jogou(f)) aluga(f.nome, h * nq, 0); horasQuadra += h * nq; porDia[L.diaSemana(f.data)]++; const hi = f.inicio.slice(0, 2) + 'h'; porHora[hi] = (porHora[hi] || 0) + 1; const k = titulo(f.nome); (grupos[k] ||= { nome: k, vezes: 0, horas: 0 }); grupos[k].vezes++; grupos[k].horas += h * nq; }
+  for (const f of fixos) { const h = (L.toMin(f.fim) - L.toMin(f.inicio)) / 60; const nq = String(f.quadrasNum || '1').split(',').length; if (jogou(f)) { aluga(f.nome, h * nq, 0); const qj = (c.quemJoga || {})[`fixo:${f.fixoId}`]; if (qj) { qj.forEach((n) => conta(n, h, 'fixo')); jogadores += qj.length; } } horasQuadra += h * nq; porDia[L.diaSemana(f.data)]++; const hi = f.inicio.slice(0, 2) + 'h'; porHora[hi] = (porHora[hi] || 0) + 1; const k = titulo(f.nome); (grupos[k] ||= { nome: k, vezes: 0, horas: 0 }); grupos[k].vezes++; grupos[k].horas += h * nq; }
   // horas de quadra disponíveis no mês (2 quadras, do abre ao fecha, todos os dias)
   const fimMes = new Date(Date.UTC(y, m, 0)).getUTCDate(); const dias = de > ate ? 0 : fimMes - Number(de.slice(8)) + 1; const horasDisp = dias * c.totalQuadras * (L.toMin(c.fecha) - L.toMin(c.abre)) / 60;
   const eventos = rs.filter((r) => (ativa(r) || (r.status === 'pendente' && r.origem === 'admin')) && r.tipo === 'evento');
@@ -1251,6 +1267,49 @@ async function rotear(req, res) {
     out.resp = String(r.resp || '').trim().split(/\s+/)[0] || undefined; // só o primeiro nome (mensagem do WhatsApp)
     return send(res, 200, out);
   }
+  // quem reservou muda quem paga (fixo mensal / renovação), enquanto ninguém pagou ainda
+  { const md = /^\/api\/reservas\/([\w-]{36})\/dividir$/.exec(p);
+    if (M === 'POST' && md) {
+      const b = await lerJSON(req);
+      const out = await exclusivo(async () => {
+        const r = await db.get('SELECT * FROM reservas WHERE id = $1', [md[1]]);
+        if (!r || r.origem !== 'site' || r.status !== 'pendente' || !L.ativa(r, agoraISO()) || r.tipo !== 'fixo') throw Object.assign(new Error('Essa reserva não pode mais ser alterada.'), { status: 409 });
+        const velhas = lerPartes(r) || [];
+        if (velhas.some((x) => quitada(x)) || Number(r.valor_pix) > 0 && !velhas.length && r.pago_em) throw Object.assign(new Error('Alguém já pagou: não dá mais para mudar quem paga.'), { status: 409 });
+        const rows = r.grupo ? await db.all('SELECT valor FROM reservas WHERE grupo = $1', [r.grupo]) : [r];
+        const total = L.round2(rows.reduce((t, x) => t + Number(x.valor || 0), 0));
+        const N = Math.floor(Number(b.jogadores) || 0);
+        const ps = (Array.isArray(b.partes) ? b.partes : []).slice(0, 20).map((x, k) => {
+          let n = String(x.nome || '').trim();
+          let nomes = (Array.isArray(x.nomes) ? x.nomes : []).map((v) => String(v || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+          // a 1ª linha é sempre de quem reservou (com o nome completo), mais quem estiver junto no mesmo PIX
+          if (k === 0) { nomes = [r.resp, ...nomes.slice(1)]; n = nomes.length > 2 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes.join(' e '); }
+          return { nome: n.slice(0, 120), pessoas: k === 0 ? nomes.length : Math.max(1, Math.floor(Number(x.pessoas) || 1)), ...(nomes.length ? { nomes } : {}) };
+        });
+        const soma = ps.reduce((t, x) => t + x.pessoas, 0);
+        if (ps.length >= 2 && (N < 2 || N > 20 || soma !== N)) throw Object.assign(new Error('Confira quantas pessoas e os nomes.'), { status: 400 });
+        const renov = velhas[0] && velhas[0].renov || /^Renova/.test(r.obs || '');
+        if (ps.length < 2) {
+          // um PIX só, no nome de quem reservou (fica como uma parte única)
+          const novas = [{ nome: r.resp, pessoas: Math.max(1, N || 1), valor: total, status: 'pendente', ...(renov ? { renov: true } : {}) }];
+          await db.run("UPDATE reservas SET partes = $1, mp_payment_id = 'partes', pix_copia = NULL, pix_qr = NULL, valor_pix = 0 WHERE id = $2", [JSON.stringify(novas), r.id]);
+          if (r.grupo) await db.run("UPDATE reservas SET mp_payment_id = 'partes' WHERE grupo = $1 AND id <> $2", [r.grupo, r.id]);
+          await gerarPixPartesSemTrava(r.id);
+        } else {
+          const por = L.round2(total / N);
+          const novas = ps.map((x, k) => ({ ...x, valor: L.round2(por * x.pessoas), status: 'pendente', ...(k === 0 && renov ? { renov: true } : {}) }));
+          await db.run("UPDATE reservas SET partes = $1, mp_payment_id = 'partes', pix_copia = NULL, pix_qr = NULL, valor_pix = 0 WHERE id = $2", [JSON.stringify(novas), r.id]);
+          if (r.grupo) await db.run("UPDATE reservas SET mp_payment_id = 'partes' WHERE grupo = $1 AND id <> $2", [r.grupo, r.id]);
+          await gerarPixPartesSemTrava(r.id);
+        }
+        await registrar(r.id, { nome: r.resp }, `mudou quem paga: ${ps.length >= 2 ? ps.map((x) => x.nome).join(', ') : 'um PIX só'}`);
+        return r.id;
+      });
+      const r2 = await db.get('SELECT * FROM reservas WHERE id = $1', [out]);
+      const o = await publicaFixo(r2); const ps = lerPartes(r2) || [];
+      if (ps.length) { o.copia = ps[0].copia; o.qr = ps[0].qr; o.valorPix = ps[0].valor; }
+      return send(res, 200, o);
+    } }
   if (M === 'GET' && p === '/api/agenda') {
     // datas com evento (sem nomes) para o site e o story semanal
     const hoje = L.agoraLocal().data;
@@ -1579,6 +1638,16 @@ async function rotear(req, res) {
       if (b.cancelar) set.add(chave); else set.delete(chave);
       await salvarCfg({ ...c, fixosCancelados: [...set].sort() });
       return send(res, 200, { ok: true });
+    }
+    // quem joga num fixo (para o ranking): fixo do painel ("fixo:<id>") ou fixo mensal do site (id do grupo)
+    if (M === 'POST' && p === '/admin/api/quem-joga') {
+      const b = await lerJSON(req);
+      const chave = String(b.chave || '').slice(0, 80);
+      if (!/^(fixo:[\w-]+|[\w-]{36})$/.test(chave)) return erro(res, 400, 'Fixo inválido.');
+      const nomes = (Array.isArray(b.nomes) ? b.nomes : []).map((n) => String(n || '').trim().slice(0, 40)).filter((n) => n.length > 1).slice(0, 30);
+      const qj = { ...(c.quemJoga || {}) }; if (nomes.length) qj[chave] = nomes; else delete qj[chave];
+      await salvarCfg({ ...c, quemJoga: qj });
+      return send(res, 200, { ok: true, nomes });
     }
     if (M === 'POST' && p === '/admin/api/fixos') {
       // cria ou edita um horário fixo (toda semana)

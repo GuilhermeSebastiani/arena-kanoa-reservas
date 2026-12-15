@@ -549,6 +549,29 @@ async function listaManut() {
   } catch (e) { $('#mn-lista').textContent = e.message; }
 }
 
+// ---------- quem joga no fixo (entra no ranking) ----------
+async function abrirQuemJoga(chave, nome, depois) {
+  let c; try { c = await api('/admin/api/config'); } catch { c = {}; }
+  const nomes = [...((c.quemJoga || {})[chave] || [])]; if (!nomes.length) nomes.push('');
+  let m = $('#qj'); if (!m) { m = document.createElement('div'); m.id = 'qj'; m.className = 'modal-fundo'; document.body.appendChild(m); }
+  const render = () => {
+    m.innerHTML = `<div class="modal"><button class="fecha" type="button">✕</button><h3>👥 Quem joga · ${esc(nome)}</h3>
+      <p class="vazio" style="margin:0 0 10px">Os nomes daqui entram no ranking "Quem mais joga" em cada dia que o fixo acontecer.</p>
+      <div style="display:grid;gap:6px">${nomes.map((n, i) => `<div style="display:flex;gap:6px"><input data-i="${i}" value="${esc(n)}" placeholder="Nome" style="flex:1"><button type="button" class="b dan" data-rm="${i}">✕</button></div>`).join('')}</div>
+      <button type="button" class="b" id="qj-mais" style="margin-top:8px">+ pessoa</button>
+      <button class="btn" type="button" id="qj-ok" style="margin-top:12px">Salvar</button><div class="msg" id="qj-msg"></div></div>`;
+    m.querySelector('.fecha').onclick = () => { m.hidden = true; };
+    m.querySelectorAll('input[data-i]').forEach((i) => i.oninput = () => { nomes[i.dataset.i] = i.value; });
+    m.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { nomes.splice(Number(b.dataset.rm), 1); render(); });
+    $('#qj-mais').onclick = () => { nomes.push(''); render(); const ins = m.querySelectorAll('input[data-i]'); ins[ins.length - 1].focus(); };
+    $('#qj-ok').onclick = async () => {
+      try { const r = await api('/admin/api/quem-joga', { method: 'POST', body: JSON.stringify({ chave, nomes }) }); $('#qj-msg').className = 'msg ok'; $('#qj-msg').textContent = r.nomes.length ? `Salvo: ${r.nomes.join(', ')}` : 'Lista apagada.'; depois && depois(); setTimeout(() => { m.hidden = true; }, 900); }
+      catch (e) { $('#qj-msg').className = 'msg err'; $('#qj-msg').textContent = e.message; }
+    };
+  };
+  m.hidden = false; render();
+}
+
 // ---------- tempo extra ----------
 // puxa as mesmas pessoas (e os mesmos PIX juntos) da reserva; dá para desmarcar quem foi embora ou pôr mais gente
 async function abrirExtra(r, depois) {
@@ -770,6 +793,7 @@ function itemReserva(r) {
   if (!['cancelada'].includes(r.status) && r.tipo !== 'bloqueio') acoes.push(`<button class="b" data-editar-valor="${r.id}" data-valor="${r.valor}">Editar valor</button>`);
   // paga pelo site no PIX: dá para remarcar ou cancelar devolvendo o valor (no fixo mensal, o valor só deste dia)
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
+  if (r.tipo === 'fixo' && r.status !== 'cancelada') acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}">👥 Quem joga</button>`);
   if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
   if (['confirmada', 'pendente', 'conflito'].includes(r.status) && r.fim && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b pri" data-extra="${r.id}">⏱️ Tempo extra</button>`);
   if (['confirmada', 'pendente'].includes(r.status) && r.inicio && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b" data-remarcar="${r.id}">Remarcar</button>`);
@@ -817,6 +841,7 @@ function bindAcoes(depois = carregarAgenda) {
     depois();
   });
   document.querySelectorAll('[data-cobrar]').forEach((b) => b.onclick = () => cobrarBloqueio((window.__lista || []).find((x) => x.id === b.dataset.cobrar) || (window.__busca || []).find((x) => x.id === b.dataset.cobrar)));
+  document.querySelectorAll('[data-qj]').forEach((b) => { if (!b.onclick) b.onclick = () => abrirQuemJoga(b.dataset.qj, b.dataset.qjn, depois); });
   document.querySelectorAll('[data-extra]').forEach((b) => b.onclick = () => abrirExtra((window.__lista || []).find((x) => x.id === b.dataset.extra) || (window.__busca || []).find((x) => x.id === b.dataset.extra), depois));
   document.querySelectorAll('[data-remarcar]').forEach((b) => b.onclick = () => abrirRemarcar((window.__lista || []).find((x) => x.id === b.dataset.remarcar) || (window.__busca || []).find((x) => x.id === b.dataset.remarcar), depois));
   document.querySelectorAll('[data-fixo]').forEach((b) => b.onclick = async () => {
@@ -1218,9 +1243,10 @@ $('#pr-salvar').onclick = async () => {
 const DIAS = ['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 $('#fx-dias').innerHTML = DIAS.map((d, i) => `<label style="margin:0;display:flex;gap:4px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-weight:600"><input type="checkbox" value="${i}" style="width:auto">${d.slice(0,3)}</label>`).join('');
 let fixosAtuais = [];
+let qjAtual = {};
 async function carregarFixos() {
   const c = await api('/admin/api/config');
-  fixosAtuais = c.fixos || [];
+  fixosAtuais = c.fixos || []; qjAtual = c.quemJoga || {};
   // uma coluna por dia (Segunda > Sexta) e, dentro dela, Quadra 1 | Quadra 2.
   // Fixo com quadra automática: usa a quadra em que ele cai na próxima semana.
   const ordem = [1, 2, 3, 4, 5, 6, 0].filter((d) => d >= 1 && d <= 5 || fixosAtuais.some((f) => f.dias.includes(d)));
@@ -1229,7 +1255,7 @@ async function carregarFixos() {
   try { const j = await api(`/admin/api/reservas?de=${hojeStr()}&ate=${addDias(hojeStr(), 7)}`); for (const x of j.fixos) { const k = `${x.fixoId}|${new Date(`${x.data}T12:00:00`).getDay()}`; if (!qDe[k] && x.quadrasNum) qDe[k] = x.quadrasNum; } } catch {}
   const quadrasDe = (f, d) => f.quadras >= 2 ? [1, 2] : f.quadra ? [Number(f.quadra)] : String(qDe[`${f.id}|${d}`] || '1').split(',').map(Number);
   const cartao = (f, d, qs) => `<div class="fxc${qs.length > 1 ? ' duas' : ''}"><div class="h">${f.inicio}–${f.fim}</div><b>${esc(f.nome)}</b>${qs.length > 1 ? '<small>as duas quadras</small>' : ''}
-    <div class="acoes"><button class="b" data-fx-ed="${f.id}" title="Editar">✏️</button><button class="b dan" data-fx-rm="${f.id}" title="Remover">🗑️</button></div></div>`;
+    <div class="acoes"><button class="b" data-qj="fixo:${f.id}" data-qjn="${esc(f.nome)}" title="Quem joga">👥${(qjAtual[`fixo:${f.id}`] || []).length || ''}</button><button class="b" data-fx-ed="${f.id}" title="Editar">✏️</button><button class="b dan" data-fx-rm="${f.id}" title="Remover">🗑️</button></div></div>`;
   $('#fx-lista').innerHTML = fixosAtuais.length ? `<div class="fx-cols" style="grid-template-columns:repeat(${ordem.length},minmax(0,1fr))">${ordem.map((d) => {
     // fixo automático: se a quadra dele bate em horário com outro já posto, vai para a outra quadra
     const pos = [];
@@ -1244,6 +1270,7 @@ async function carregarFixos() {
     const col = (q) => fs.filter((x) => x.qs.length === 1 && x.qs[0] === q).map((x) => cartao(x.f, d, x.qs)).join('') || (duas ? '' : '<p class="vazio" style="text-align:center">—</p>');
     return `<div class="fx-col"><h4>${NOME_DIA[d]}</h4><div class="fx-q"><span>Quadra 1</span><span>Quadra 2</span></div>${duas}<div class="fx-q"><div>${col(1)}</div><div>${col(2)}</div></div></div>`;
   }).join('')}</div>` : '<p class="vazio">Nenhum fixo.</p>';
+  document.querySelectorAll('[data-qj]').forEach((b) => b.onclick = () => abrirQuemJoga(b.dataset.qj, b.dataset.qjn, carregarFixos));
   document.querySelectorAll('[data-fx-rm]').forEach((b) => b.onclick = async () => {
     if (!confirm('Remover este fixo de todas as semanas?')) return;
     await api(`/admin/api/fixos/${b.dataset.fxRm}`, { method: 'DELETE' }); carregarFixos();
