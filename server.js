@@ -563,9 +563,12 @@ async function criarReservaSite(body, ip) {
       r = { ...r, espaco, quadras: 0, valor, valor_pix: body.pagarTotal ? valor : L.round2(valor * (Number(c.sinalEventoPct) || 100) / 100) };
     }
 
-    const hold = mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin;
+    // quadra pelo site: o horário fica segurado só 5 min até o 1º PIX (não trava a agenda à toa); evento continua com holdMin
+    const hold = mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : tipo === 'quadra' ? (Number(c.holdQuadraMin) || 5) : c.holdMin;
     const expira = new Date(Date.now() + hold * 60e3);
     r.expira_em = expira.toISOString();
+    // o Mercado Pago exige pelo menos 30 min de validade no PIX; se pagar depois que o horário soltou, confirma se ainda estiver livre (senão vira conflito)
+    const pixAte = new Date(Math.max(expira.getTime(), Date.now() + 31 * 60e3));
     const [y, m, d] = data.split('-');
     const desc = tipo === 'quadra'
       ? `Arena Kanoa - ${r.quadras} quadra(s) ${d}/${m} ${r.inicio}-${r.fim}`
@@ -574,7 +577,7 @@ async function criarReservaSite(body, ip) {
     const pix = r.partes ? { id: 'partes', copia: null, qrBase64: null, teste: mp.modoTeste() } : await mp.criarPix({
       reservaId: r.id, valor: r.valor_pix, descricao: desc, nome,
       email: email || process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br',
-      expiraEm: expira,
+      expiraEm: pixAte,
       notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined,
     });
     r.mp_payment_id = pix.id;
@@ -961,7 +964,7 @@ async function rotear(req, res) {
     const c = await cfg();
     return send(res, 200, {
       valorHora: c.valorHora, reajustes: c.reajustes || [], totalQuadras: c.totalQuadras, duracoes: c.duracoes, abre: c.abre, fecha: c.fecha,
-      holdMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin, sinalEventoPct: c.sinalEventoPct, diasAntecedencia: c.diasAntecedencia, diasAntecedenciaQuadra: c.diasAntecedenciaQuadra || 30, valorHoraFixo: c.valorHoraFixo || 50, mesesFixo: L.mesesFixo(c), fixoDesde: c.fixoDesde, hoje: L.agoraLocal().data,
+      holdMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin, holdQuadraMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : (Number(c.holdQuadraMin) || 5), sinalEventoPct: c.sinalEventoPct, diasAntecedencia: c.diasAntecedencia, diasAntecedenciaQuadra: c.diasAntecedenciaQuadra || 30, valorHoraFixo: c.valorHoraFixo || 50, mesesFixo: L.mesesFixo(c), fixoDesde: c.fixoDesde, hoje: L.agoraLocal().data,
       modoTeste: mp.modoTeste(),
       modo: mp.modo(),
     });

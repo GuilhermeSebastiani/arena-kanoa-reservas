@@ -562,7 +562,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
           <label>Quem paga <span>(cada linha é um PIX · use "+ pessoa" para juntar mais gente no mesmo PIX)</span></label>
           <div id="dv-lista"></div>
           <div class="dv-sit" id="dv-sit"></div>
-          <div class="nota">Quem reserva é responsável pelo valor total. O horário fica segurado por 30 minutos até o primeiro PIX; depois que alguém paga, a quadra é sua e a galera tem 1 hora para pagar. O que faltar aparece para você pagar.</div>
+          <div class="nota">Quem reserva é responsável pelo valor total. Você tem <b>5 minutos</b> para pagar a sua parte e garantir a quadra. Depois disso, a galera tem <b>1 hora</b> para pagar a parte de cada um, sem correria. O que faltar aparece para você pagar.</div>
         </div>
       </div>
       <div class="resumo" id="resumo"></div>
@@ -1216,7 +1216,10 @@ function linhasResumo() {
 function renderResumo() {
   $('#dividir-box').hidden = !(st.tipo === 'quadra' && !modoFixo());
   const r = linhasResumo();
-  $('#resumo').innerHTML = r.html + `<div class="nota">O horário fica segurado por ${st.cfg.holdMin} minutos enquanto você paga.</div>`;
+  const hq = st.cfg.holdQuadraMin || 5;
+  $('#resumo').innerHTML = r.html + (st.tipo === 'quadra'
+    ? `<div class="nota">⏱️ Depois de gerar o PIX, você tem <b>${hq} minutos</b> para pagar e garantir o horário.${dvAtivo() ? ' Pagando a sua parte, a quadra já é sua: a galera tem 1 hora para pagar a parte dela, sem correria.' : ''}</div>`
+    : `<div class="nota">O horário fica segurado por ${st.cfg.holdMin} minutos enquanto você paga.</div>`);
   $('#btn-pix').textContent = dvAtivo() ? 'Gerar o PIX de cada um' : `Gerar PIX de ${brl(r.pix)}`;
   document.querySelectorAll('[data-pg]').forEach((b) => b.onclick = () => { st.pagarTotal = b.dataset.pg === 'total'; renderResumo(); atualizaBarra(); });
 }
@@ -1362,7 +1365,7 @@ function mostrarPix(r) {
   $('#status-txt').textContent = !r.copia ? 'Fale com a gente no Direct @arenakanoa para combinar o pagamento.' : manual ? 'Depois de pagar, a Arena confere e confirma sua reserva. Pode fechar esta página: ela fica salva neste celular.' : 'Aguardando pagamento…';
   $('#resumo-pix').innerHTML = resumoReserva(r);
   renderPartes(r, $('#partes-pix'));
-  if (r.partes) { $('#passo-pix h2').textContent = 'Pague a sua parte'; $('#status-txt').textContent = 'O horário fica segurado até o primeiro PIX. Mande o link para a galera!'; }
+  if (r.partes) { $('#passo-pix h2').textContent = 'Pague a sua parte'; $('#status-txt').textContent = 'Pague a sua parte para garantir a quadra. Depois disso, a galera tem 1 hora para pagar: mande o link para eles!'; }
   $('#btn-simular').hidden = !st.cfg.modoTeste;
   $('#contatos-pix').innerHTML = contatos(r, false);
   window.scrollTo({ top: 0 });
