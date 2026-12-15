@@ -573,6 +573,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 <footer>Arena Kanoa · Parque das Roseiras · Sete Quedas-MS</footer>
 
 <script>
+const escH = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s) => document.querySelector(s);
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -727,7 +728,7 @@ function renderDia() {
           <div><div class="nome"><b>${info.nome}</b><button type="button" class="foto-btn" data-ver="${e.espaco}" aria-label="Ver fotos: ${info.nome}">${ICONE_FOTO}</button></div><small>${sub}</small></div>
           <div class="preco">${e.promo && e.promo.valorDe ? `<small><s>${brl(e.promo.valorDe)}</s></small>` : ''}${brl(e.valor)}${e.sinal < e.valor ? `<small>sinal de ${brl(e.sinal)} no PIX</small>` : ''}</div>
         </div>
-        ${e.promo ? `<div class="promo-box"><div class="pt">🎉 ${e.promo.titulo}</div>${e.promo.descricao || ''}<br><b>Reserva os dias ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')} juntos.</b></div>` : ''}
+        ${e.promo ? `<div class="promo-box"><div class="pt">🎉 ${escH(e.promo.titulo)}</div>${escH(e.promo.descricao || '')}<br><b>Reserva os dias ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')} juntos.</b></div>` : ''}
         <div class="det">${info.det}${e.sinal < e.valor ? `<p class="sinal-info">Para garantir a data você paga <b>${Math.round(e.sinal / e.valor * 100)}% de sinal</b> no PIX e o restante no dia. Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</p>` : ''}<button type="button" class="ver" data-ver="${e.espaco}">${ICONE_FOTO} ${e.espaco === 'arena' ? 'Ver a Arena de cima e as fotos' : 'Ver fotos do quiosque'}</button></div>
       </div>`;
     }).join('');
@@ -1152,7 +1153,7 @@ function linhasResumo() {
   const nome = st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque';
   const sinal = e.sinal < e.valor;
   const escolha = sinal ? `<div class="pagto"><button type="button" data-pg="sinal" aria-pressed="${!st.pagarTotal}">Só o sinal<b>${brl(e.sinal)}</b><small>restante no dia</small></button><button type="button" data-pg="total" aria-pressed="${!!st.pagarTotal}">Pagar tudo<b>${brl(e.valor)}</b><small>já fica quitado</small></button></div>` : '';
-  const quando = e.promo ? `<div><b>${e.promo.titulo}: ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')}</b></div>` : `<div><b>${fmtData(st.data)}</b></div>`;
+  const quando = e.promo ? `<div><b>${escH(e.promo.titulo)}: ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')}</b></div>` : `<div><b>${fmtData(st.data)}</b></div>`;
   const total = sinal && st.pagarTotal;
   return { html: `${quando}<div>Evento · ${nome}</div><div class="total">${brl(e.valor)}</div>${escolha}${sinal ? (total ? `<div class="nota">Você paga o valor total agora e o evento já fica quitado.</div>` : `<div class="nota">Agora você paga o sinal de <b>${brl(e.sinal)}</b> para garantir a data. O restante (${brl(e.valor - e.sinal)}) é pago até o dia do evento: 24 horas antes, a gente te manda o link do PIX.</div>`) + `<div class="nota nota-sinal">Como a data fica reservada só para você, o ${total ? 'valor' : 'sinal'} não é devolvido em caso de cancelamento.</div>` : ''}`, pix: total ? e.valor : e.sinal };
 }

@@ -74,7 +74,23 @@ function limitado(ip, max = 12, janelaMs = 3600e3) {
   tentativas.set(ip, lista);
   return lista.length > max;
 }
-const ipDe = (req) => (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+// IP real do cliente: o Render fica atrás do Cloudflare, que preenche True-Client-IP / CF-Connecting-IP.
+// O X-Forwarded-For pode ser inventado pelo cliente, então só vale o último salto (o que o proxy acrescentou).
+const ipDe = (req) => {
+  const h = req.headers;
+  const cf = String(h['true-client-ip'] || h['cf-connecting-ip'] || '').trim();
+  if (cf) return cf;
+  const xff = String(h['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || '');
+};
+// segura horários: no máximo 2 reservas aguardando PIX por telefone ao mesmo tempo
+async function checaPendentes(telefone) {
+  const dig = String(telefone || '').replace(/\D/g, '').slice(-11);
+  const agora = agoraISO();
+  const ps = await db.all("SELECT id, grupo, telefone FROM reservas WHERE status = 'pendente' AND origem = 'site' AND expira_em > $1", [agora]);
+  const grupos = new Set(ps.filter((r) => String(r.telefone || '').replace(/\D/g, '').slice(-11) === dig).map((r) => r.grupo || r.id));
+  if (grupos.size >= 2) throw Object.assign(new Error('Você já tem reservas aguardando o PIX. Pague ou espere elas expirarem antes de fazer outra.'), { status: 429 });
+}
 
 // ---------- avisos (WhatsApp) ----------
 async function lerAvisos() {
@@ -232,6 +248,7 @@ async function criarFixoSite(body, ip) {
   if (nome.length < 3) throw Object.assign(new Error('Informe seu nome.'), { status: 400 });
   if (telefone.replace(/\D/g, '').length < 10) throw Object.assign(new Error('Informe um telefone com DDD.'), { status: 400 });
   if (limitado(ip)) throw Object.assign(new Error('Muitas tentativas. Tente de novo mais tarde.'), { status: 429 });
+  await checaPendentes(telefone);
   return exclusivo(async () => {
     const cot = await cotacaoFixo(c, String(body.mes || ''), body.itens);
     if (!cot.linhas.length || cot.total <= 0) throw Object.assign(new Error('Nenhuma data livre nesse horário. Escolha outro horário.'), { status: 409 });
@@ -295,6 +312,7 @@ async function criarPromoSite(c, pr, body, ip) {
   if (nome.length < 3) throw Object.assign(new Error('Informe seu nome.'), { status: 400 });
   if (telefone.replace(/\D/g, '').length < 10) throw Object.assign(new Error('Informe um telefone com DDD.'), { status: 400 });
   if (limitado(ip)) throw Object.assign(new Error('Muitas tentativas. Tente de novo mais tarde.'), { status: 429 });
+  await checaPendentes(telefone);
   return exclusivo(async () => {
     const agora = agoraISO();
     const datas = [...pr.datas].sort();
@@ -479,6 +497,7 @@ async function criarReservaSite(body, ip) {
   if (telefone.replace(/\D/g, '').length < 10) throw Object.assign(new Error('Informe um telefone com DDD.'), { status: 400 });
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw Object.assign(new Error('E-mail inválido.'), { status: 400 });
   if (limitado(ip)) throw Object.assign(new Error('Muitas tentativas. Tente de novo mais tarde.'), { status: 429 });
+  await checaPendentes(telefone);
 
   return exclusivo(async () => {
     const agora = agoraISO();
@@ -549,9 +568,10 @@ async function criarReservaSite(body, ip) {
 
 // ---------- admin ----------
 function assinar(v) { return crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('hex'); }
-function cookieSessao(uidUsuario) {
+const digital = (hash) => crypto.createHash('sha256').update(String(hash || '')).digest('hex').slice(0, 16);
+function cookieSessao(uidUsuario, hash) {
   const v = `${uidUsuario}.${Date.now()}`;
-  return `${v}.${assinar(v)}`;
+  return `${v}.${assinar(`${v}.${digital(hash)}`)}`;
 }
 async function usuarioDaSessao(req) {
   const m = /(?:^|;\s*)adm=([^;]+)/.exec(req.headers.cookie || '');
@@ -559,9 +579,11 @@ async function usuarioDaSessao(req) {
   const partes = decodeURIComponent(m[1]).split('.');
   if (partes.length !== 3 || partes[2].length !== 64) return null;
   const [id, ts, sig] = partes;
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(assinar(`${id}.${ts}`)))) return null;
   if (Date.now() - Number(ts) > 30 * 864e5) return null;
-  return (await db.get('SELECT id, login, nome FROM usuarios WHERE id = $1', [id])) || null;
+  const u = await db.get('SELECT id, login, nome, hash FROM usuarios WHERE id = $1', [id]);
+  if (!u || senhaPendente(u.hash)) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(assinar(`${id}.${ts}.${digital(u.hash)}`)))) return null;
+  return { id: u.id, login: u.login, nome: u.nome };
 }
 
 // senhas com scrypt
@@ -569,9 +591,13 @@ function hashSenha(senha) {
   const sal = crypto.randomBytes(16).toString('hex');
   return `${sal}:${crypto.scryptSync(senha, sal, 64).toString('hex')}`;
 }
+// senha ainda não criada: '' (antigo) ou 'pendente:<data>' (criado/zerado pelo administrador)
+const senhaPendente = (hash) => !hash || String(hash).startsWith('pendente:');
+const marcaPendente = () => `pendente:${agoraISO()}`;
 function confereSenha(senha, hash) {
+  if (senhaPendente(hash)) return false;
   const [sal, h] = String(hash).split(':');
-  if (!sal || !h) return false;
+  if (!sal || !h || h.length !== 128) return false;
   const calc = crypto.scryptSync(String(senha), sal, 64);
   return crypto.timingSafeEqual(calc, Buffer.from(h, 'hex'));
 }
@@ -582,7 +608,7 @@ async function criarUsuario(login, nome, senha) {
   if (senha && String(senha).length < 8) throw Object.assign(new Error('A senha precisa ter pelo menos 8 caracteres.'), { status: 400 });
   if (await db.get('SELECT id FROM usuarios WHERE login = $1', [login])) throw Object.assign(new Error('Esse usuário já existe.'), { status: 409 });
   const u = { id: uid(), login, nome: String(nome || login).slice(0, 60) };
-  await db.run('INSERT INTO usuarios (id, login, nome, hash, criado) VALUES ($1,$2,$3,$4,$5)', [u.id, u.login, u.nome, senha ? hashSenha(senha) : '', agoraISO()]);
+  await db.run('INSERT INTO usuarios (id, login, nome, hash, criado) VALUES ($1,$2,$3,$4,$5)', [u.id, u.login, u.nome, senha ? hashSenha(senha) : marcaPendente(), agoraISO()]);
   return u;
 }
 // o dono é o primeiro usuário criado (o Guilherme): só ele cria/remove acessos e zera senhas
@@ -652,8 +678,19 @@ async function fixosNoPeriodo(c, de, ate, reservas) {
 
 // ---------- rotas ----------
 async function rotear(req, res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
+  // ações do painel só a partir do próprio site (bloqueia formulário de outro site usando o login de alguém)
+  if (p.startsWith('/admin') && req.method !== 'GET' && req.method !== 'HEAD') {
+    const og = req.headers.origin || req.headers.referer || '';
+    let host = ''; try { host = og ? new URL(og).host : ''; } catch { host = 'x'; }
+    if (host && host !== req.headers.host) return erro(res, 403, 'Origem não permitida.');
+  }
   const q = Object.fromEntries(url.searchParams);
   const M = req.method;
 
@@ -793,17 +830,23 @@ async function rotear(req, res) {
   if (M === 'POST' && p === '/admin/login') {
     const b = await lerJSON(req);
     if (limitado(`login:${ipDe(req)}`, 10, 900e3)) return erro(res, 429, 'Muitas tentativas. Aguarde 15 minutos.');
-    const u = await db.get('SELECT * FROM usuarios WHERE login = $1', [normLogin(b.usuario)]);
-    if (u && !u.hash) {
+    if (limitado(`login-u:${normLogin(b.usuario)}`, 20, 3600e3)) return erro(res, 429, 'Muitas tentativas nesse usuário. Aguarde 1 hora.');
+    let u = await db.get('SELECT * FROM usuarios WHERE login = $1', [normLogin(b.usuario)]);
+    if (u && senhaPendente(u.hash)) {
+      // o primeiro acesso vale por 72h depois de criar/zerar; depois disso o administrador precisa zerar de novo
+      const desde = u.hash ? Date.parse(String(u.hash).slice(9)) : Date.parse(u.criado);
+      if (!(Date.now() - desde < 72 * 3600e3)) return erro(res, 401, 'O prazo para criar a senha venceu. Peça ao administrador para zerar a senha de novo.');
       // primeiro acesso (ou senha zerada): a senha digitada vira a senha da pessoa, depois de confirmada
       const nova = String(b.senha || '');
       if (nova.length < 8) return send(res, 409, { erro: 'Primeiro acesso: crie sua senha com pelo menos 8 caracteres.', codigo: 'primeiro_acesso' });
       if (b.confirma === undefined) return send(res, 409, { erro: 'Primeiro acesso: digite a senha de novo para confirmar.', codigo: 'primeiro_acesso' });
       if (b.confirma !== nova) return send(res, 409, { erro: 'As duas senhas não são iguais. Tente de novo.', codigo: 'primeiro_acesso' });
-      await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2 AND hash = $3', [hashSenha(nova), u.id, '']);
+      const r = await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2 AND hash = $3', [hashSenha(nova), u.id, u.hash]);
+      if (!r.changes) return erro(res, 409, 'Tente de novo.');
+      u = await db.get('SELECT * FROM usuarios WHERE id = $1', [u.id]);
     } else if (!u || !confereSenha(b.senha || '', u.hash)) return erro(res, 401, 'Usuário ou senha incorretos.');
     const seguro = (req.headers['x-forwarded-proto'] || '') === 'https' ? '; Secure' : '';
-    return send(res, 200, { ok: true, nome: u.nome }, { 'Set-Cookie': `adm=${encodeURIComponent(cookieSessao(u.id))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 86400}${seguro}` });
+    return send(res, 200, { ok: true, nome: u.nome }, { 'Set-Cookie': `adm=${encodeURIComponent(cookieSessao(u.id, u.hash))}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${30 * 86400}${seguro}` });
   }
   if (M === 'POST' && p === '/admin/logout') return send(res, 200, { ok: true }, { 'Set-Cookie': 'adm=; Path=/; Max-Age=0' });
 
@@ -832,7 +875,7 @@ async function rotear(req, res) {
     if (M === 'GET' && p === '/admin/api/usuarios') {
       const dono = await idDono();
       const us = await db.all('SELECT id, login, nome, criado, hash FROM usuarios ORDER BY criado');
-      return send(res, 200, us.map((u) => ({ id: u.id, login: u.login, nome: u.nome, criado: u.criado, dono: u.id === dono, semSenha: !u.hash })));
+      return send(res, 200, us.map((u) => ({ id: u.id, login: u.login, nome: u.nome, criado: u.criado, dono: u.id === dono, semSenha: senhaPendente(u.hash) })));
     }
     if (M === 'POST' && p === '/admin/api/usuarios') {
       if (!souDono) throw soDono();
@@ -843,7 +886,7 @@ async function rotear(req, res) {
     if (M === 'POST' && m) {
       if (!souDono) throw soDono();
       if (m[1] === eu.id) return erro(res, 400, 'Para a sua senha, use "Trocar minha senha".');
-      await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2', ['', m[1]]);
+      await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2', [marcaPendente(), m[1]]);
       return send(res, 200, { ok: true });
     }
     m = /^\/admin\/api\/usuarios\/([\w-]{36})$/.exec(p);
@@ -858,8 +901,10 @@ async function rotear(req, res) {
       const u = await db.get('SELECT * FROM usuarios WHERE id = $1', [eu.id]);
       if (!confereSenha(b.atual || '', u.hash)) return erro(res, 400, 'Senha atual incorreta.');
       if (String(b.nova || '').length < 8) return erro(res, 400, 'A senha nova precisa ter pelo menos 8 caracteres.');
-      await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2', [hashSenha(b.nova), eu.id]);
-      return send(res, 200, { ok: true });
+      const novoHash = hashSenha(b.nova);
+      await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2', [novoHash, eu.id]);
+      const seguro = (req.headers['x-forwarded-proto'] || '') === 'https' ? '; Secure' : '';
+      return send(res, 200, { ok: true }, { 'Set-Cookie': `adm=${encodeURIComponent(cookieSessao(eu.id, novoHash))}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${30 * 86400}${seguro}` });
     }
     const c = await cfg();
     if (M === 'GET' && p === '/admin/api/reservas') {
