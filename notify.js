@@ -115,6 +115,14 @@ function textoSaldo(r, restante, link) {
   if (n) linhas.push(`👉 Mandar pro cliente: https://wa.me/${n}?text=${encodeURIComponent(msg)}`);
   return linhas.join('\n');
 }
+function textoCobranca(r, valor, link) {
+  const onde = r.tipo === 'evento' ? `${r.espaco === 'quiosque' ? 'Quiosque' : 'Arena Completa'} · ${dataBR(r.data)}` : `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${dataBR(r.data)} · ${r.inicio} às ${r.fim}`;
+  const linhas = ['💳 *PIX da reserva pronto* (cobrança 24h antes)', onde, `${r.resp || ''}${r.telefone ? ' · ' + r.telefone : ''}`, `Valor: ${brl(valor)}`, `Link: ${link}`];
+  let n = String(r.telefone || '').replace(/\D/g, ''); if (n.length === 10 || n.length === 11) n = '55' + n;
+  const msg = `Olá, ${String(r.resp || '').split(' ')[0]}! Segue o link pra pagar sua reserva na Arena Kanoa (${brl(valor)}) pelo PIX: ${link}`;
+  if (n) linhas.push(`👉 Mandar pro cliente: https://wa.me/${n}?text=${encodeURIComponent(msg)}`);
+  return linhas.join('\n');
+}
 function textoEstorno(r, tipo, valor) {
   const quadra = r.tipo === 'quadra';
   const onde = quadra ? `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : r.quadras + ' quadra(s)'} · ${dataBR(r.data)} · ${r.inicio} às ${r.fim}`
@@ -127,4 +135,4 @@ function textoEstorno(r, tipo, valor) {
   const wa = linkCliente(r.telefone); if (wa) linhas.push(`👉 Chamar no WhatsApp: ${wa}`);
   return linhas.join('\n');
 }
-module.exports = { textoEstorno, textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
+module.exports = { textoCobranca, textoEstorno, textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };

@@ -152,7 +152,7 @@ async function aplicarPagamento(r, pg) {
     if (atual.grupo) await db.run('UPDATE reservas SET status = $1, pago_em = $2 WHERE grupo = $3 AND id <> $4', [status, pg.pagoEm || agora, atual.grupo, atual.id]);
     const final = await db.get('SELECT * FROM reservas WHERE id = $1', [atual.id]);
     if (final && final.tipo === 'fixo') avisos.avisarFixo(final, await db.all('SELECT * FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [final.grupo]), status === 'conflito' ? 'conflito' : 'pago');
-    else if (final && final.origem === 'site') avisos.avisarReserva(await resumoGrupo(final), status === 'conflito' ? 'conflito' : 'pago');
+    else if (final && (final.origem === 'site' || final.cobranca)) avisos.avisarReserva(await resumoGrupo(final), status === 'conflito' ? 'conflito' : 'pago');
     if (final && status === 'confirmada') {
       const doGrupo = final.grupo ? await db.all('SELECT * FROM reservas WHERE grupo = $1', [final.grupo]) : [final];
       for (const x of doGrupo) await avisarFixosDoEvento(x).catch((e) => console.error('[aviso fixo]', e.message));
@@ -429,7 +429,7 @@ async function verificarSaldos() {
   const hoje = L.agoraLocal().data;
   const sal = await lerSaldos();
   let mudou = false;
-  const evs = await db.all("SELECT * FROM reservas WHERE tipo = 'evento' AND status = 'confirmada' AND origem = 'site' AND valor_pix > 0 AND data >= $1 AND data <= $2", [hoje, L.addDias(hoje, 2)]);
+  const evs = await db.all("SELECT * FROM reservas WHERE tipo = 'evento' AND status = 'confirmada' AND (origem = 'site' OR cobranca = 'sinal') AND valor_pix > 0 AND data >= $1 AND data <= $2", [hoje, L.addDias(hoje, 2)]);
   for (const ev of evs) {
     if (sal[ev.id]) continue;
     const r = await resumoGrupo(ev);
@@ -626,20 +626,65 @@ async function registrar(id, eu, acao) {
   const linha = `${a.data} ${String(Math.floor(a.min / 60)).padStart(2, '0')}:${String(a.min % 60).padStart(2, '0')}|${quemE(eu) || '?'}|${acao}`;
   await db.run('UPDATE reservas SET historico = $1 WHERE id = $2', [[r.historico, linha].filter(Boolean).join('\n').slice(-2000), id]);
 }
+const DONOS = ['Guilherme', 'Jussara', 'Juliana', 'Tiago'];
+// início da reserva (para cobrar 24h antes): quadra pela hora de início; evento às 8h do dia
+const inicioDe = (r) => Date.parse(`${r.data}T${r.tipo === 'evento' || !r.inicio ? '08:00' : r.inicio}:00-04:00`);
+// gera o PIX de uma reserva do painel e grava na reserva (o pagamento confirma sozinho pelo webhook)
+async function gerarPixPainel(r, valor) {
+  const ate = Math.min(Date.now() + 7 * 864e5, Math.max(Date.now() + 3600e3, Date.parse(`${r.data}T23:59:00-04:00`)));
+  const onde = r.tipo === 'evento' ? (r.espaco === 'quiosque' ? 'Quiosque' : 'Arena Completa') : `quadra ${r.inicio || ''}`;
+  const pix = await mp.criarPix({ reservaId: r.id, valor, descricao: `Arena Kanoa - ${onde} ${r.data.slice(8)}/${r.data.slice(5, 7)}`, nome: r.resp,
+    email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(ate), notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
+  await db.run('UPDATE reservas SET mp_payment_id = $1, pix_copia = $2, pix_qr = $3, valor_pix = $4 WHERE id = $5', [pix.id, pix.copia || null, pix.qrBase64 || null, valor, r.id]);
+  return pix;
+}
+// "a receber": o PIX do valor todo sai sozinho 24h antes e o link vai para o WhatsApp de vocês
+async function verificarCobrancas() {
+  const hoje = L.agoraLocal().data;
+  const rs = await db.all("SELECT * FROM reservas WHERE origem = 'admin' AND status = 'pendente' AND cobranca = 'receber' AND mp_payment_id IS NULL AND data >= $1 AND data <= $2", [hoje, L.addDias(hoje, 2)]);
+  for (const r of rs) {
+    if (Date.now() < inicioDe(r) - 24 * 3600e3) continue;
+    if (!(Number(r.valor) > 0)) continue;
+    try { await gerarPixPainel(r, Number(r.valor)); } catch (e) { console.error('[cobrança pix]', e.message); continue; }
+    avisos.enviar(avisos.textoCobranca(r, Number(r.valor), `${BASE_PUB}/pagar/${r.id}`)).catch(() => {});
+    console.log(`[cobrança] ${r.id}: PIX de ${r.valor} gerado`);
+  }
+}
 async function criarReservaAdmin(b, eu) {
   const c = await cfg();
   const tipo = ['quadra', 'evento', 'bloqueio'].includes(b.tipo) ? b.tipo : 'quadra';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.data || '')) throw Object.assign(new Error('Data inválida.'), { status: 400 });
+  // pagamento escolhido no painel: pago (já recebido / direto no MP), sinal (PIX de 20% agora), total (PIX de 100% agora),
+  // receber (segura a data; o PIX sai sozinho 24h antes), sem (bloqueio sem cobrança)
+  let pagamento = ['pago', 'sinal', 'total', 'receber', 'sem'].includes(b.pagamento) ? b.pagamento : (b.status === 'pendente' ? 'receber' : 'pago');
   const r = {
     id: uid(), tipo, data: b.data, inicio: b.inicio || null, fim: b.fim || null,
     quadras: Number(b.quadras) || (tipo === 'quadra' ? 1 : 0),
     espaco: b.espaco || null, resp: String(b.resp || '').slice(0, 80), telefone: b.telefone || null,
-    valor: Number(b.valor) || 0, semValor: b.valor === undefined || b.valor === null || b.valor === '', status: b.status === 'pendente' ? 'pendente' : 'confirmada', obs: b.obs || null,
+    valor: Number(b.valor) || 0, semValor: b.valor === undefined || b.valor === null || b.valor === '', obs: b.obs || null,
   };
-  if (tipo === 'quadra' && (!r.inicio || !r.fim)) throw Object.assign(new Error('Informe início e fim.'), { status: 400 });
+  const deQuadra = tipo === 'quadra' || (tipo === 'bloqueio' && r.espaco !== 'tudo');
+  if (deQuadra && (!r.inicio || !r.fim)) throw Object.assign(new Error('Escolha o horário na tabela das quadras.'), { status: 400 });
+  if (tipo === 'bloqueio' && r.espaco === 'tudo') pagamento = 'sem';
+  if (tipo === 'bloqueio' && !['sem', 'total', 'receber', 'pago'].includes(pagamento)) pagamento = 'sem';
+  if (tipo !== 'evento' && pagamento === 'sinal') pagamento = 'total';
   if (tipo === 'evento' && r.semValor) r.valor = L.precoEvento(c, r.data, r.espaco || 'arena') || 0;
-  if (tipo === 'quadra' && r.semValor) r.valor = L.precoQuadra(c, r.quadras, L.toMin(r.fim) - L.toMin(r.inicio), r.data);
-  const expira = r.status === 'pendente' ? '9999-12-31T00:00:00.000Z' : null; // pendente do painel = "a receber", segura a data
+  if (deQuadra && r.semValor) r.valor = L.precoQuadra(c, r.quadras, L.toMin(r.fim) - L.toMin(r.inicio), r.data);
+  if (pagamento === 'sem') r.valor = 0;
+  // quem jogou: divide pelo número de jogadores e tira a parte dos donos que jogaram
+  const N = Math.max(0, Math.min(40, Math.floor(Number(b.jogadores) || 0)));
+  if (deQuadra && pagamento !== 'sem' && N > 0) {
+    const donos = (Array.isArray(b.donos) ? b.donos : []).filter((x) => DONOS.includes(x)).slice(0, N);
+    const porPessoa = L.round2(r.valor / N);
+    const pagantes = N - donos.length;
+    const total = r.valor;
+    r.valor = L.round2(porPessoa * pagantes);
+    r.obs = [`${N} jogador${N > 1 ? 'es' : ''} · ${reais(porPessoa)} por pessoa (total ${reais(total)})${donos.length ? ` · não pagam: ${donos.join(', ')}` : ''}`, r.obs].filter(Boolean).join(' | ');
+    if (r.valor <= 0) pagamento = 'sem';
+  }
+  r.status = ['sinal', 'total', 'receber'].includes(pagamento) ? 'pendente' : 'confirmada';
+  r.cobranca = pagamento;
+  const expira = r.status === 'pendente' ? '9999-12-31T00:00:00.000Z' : null; // pendente do painel segura a data até pagar
   // quadra: escolhida no painel (1, 2 ou 1,2) ou automática (Quadra 1 sempre que der)
   r.quadras_num = null;
   if (tipo !== 'evento' && r.inicio && r.fim && r.quadras) {
@@ -654,10 +699,16 @@ async function criarReservaAdmin(b, eu) {
     if (r.quadras_num && r.quadras_num.split(',').length !== r.quadras) r.quadras = r.quadras_num.split(',').length;
   }
   await db.run(
-    `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17)`,
-    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu)],
+    `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por, cobranca)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17,$18)`,
+    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, pagamento === 'pago' ? r.valor : 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu), pagamento],
   );
+  if (pagamento === 'sinal' || pagamento === 'total') {
+    const valorPix = pagamento === 'sinal' ? L.round2(r.valor * (c.sinalEventoPct || 20) / 100) : r.valor;
+    const pix = await gerarPixPainel(r, valorPix);
+    Object.assign(r, { valor_pix: valorPix, mp_payment_id: pix.id });
+  }
+  r.link = pagamento === 'sinal' || pagamento === 'total' ? `${BASE_PUB}/pagar/${r.id}` : null;
   return r;
 }
 
@@ -1021,6 +1072,12 @@ async function rotear(req, res) {
       await salvarCfg({ ...c, fixos: (c.fixos || []).filter((f) => f.id !== m[1]) });
       return send(res, 200, { ok: true });
     }
+    if (M === 'GET' && p === '/admin/api/dia') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(q.data || '')) return erro(res, 400, 'Data inválida.');
+      const rs = await reservasEntre(q.data, q.data);
+      return send(res, 200, { data: q.data, fimDeSemana: L.ehFimDeSemanaOuFeriado(c, q.data), valorHora: L.valorHoraEm(c, q.data), abre: c.abre, fecha: c.fecha, passo: c.passoMin,
+        grade: L.gradeDoDia(c, L.ocupacaoDoDia(c, q.data, rs, agoraISO())), sinalPct: c.sinalEventoPct || 20, precoArena: L.precoEvento(c, q.data, 'arena'), precoQuiosque: L.precoEvento(c, q.data, 'quiosque') });
+    }
     if (M === 'GET' && p === '/admin/api/config') return send(res, 200, c);
     if (M === 'PUT' && p === '/admin/api/config') {
       const b = await lerJSON(req);
@@ -1070,7 +1127,7 @@ async function main() {
       if (!res.headersSent) { if (e.codigo) send(res, status, { erro: e.message, codigo: e.codigo }); else erro(res, status, e.status ? e.message : 'Erro interno. Tente novamente.'); }
     }
   }).listen(PORT, () => console.log(`Arena Kanoa reservas na porta ${PORT}`));
-  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message)).then(() => exclusivo(verificarSaldos)).catch((e) => console.error('[saldo]', e.message)).then(() => verificarEstornos()).catch((e) => console.error('[saldo]', e.message));
+  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message)).then(() => exclusivo(verificarSaldos)).catch((e) => console.error('[saldo]', e.message)).then(() => exclusivo(verificarCobrancas)).catch((e) => console.error('[cobrança]', e.message)).then(() => verificarEstornos()).catch((e) => console.error('[saldo]', e.message));
   setTimeout(rodarRenov, 20e3); setInterval(rodarRenov, 10 * 60e3);
 }
 

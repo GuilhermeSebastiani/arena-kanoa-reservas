@@ -79,6 +79,7 @@ async function open() {
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS esporte TEXT');
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS por TEXT');
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS historico TEXT');
+    await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cobranca TEXT');
     await db.run('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS falhas INTEGER DEFAULT 0');
     await db.run('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_ate TEXT');
     return db;
@@ -99,6 +100,7 @@ async function open() {
   try { s.exec('ALTER TABLE reservas ADD COLUMN esporte TEXT'); } catch {}
   try { s.exec('ALTER TABLE reservas ADD COLUMN por TEXT'); } catch {}
   try { s.exec('ALTER TABLE reservas ADD COLUMN historico TEXT'); } catch {}
+  try { s.exec('ALTER TABLE reservas ADD COLUMN cobranca TEXT'); } catch {}
   try { s.exec('ALTER TABLE usuarios ADD COLUMN falhas INTEGER DEFAULT 0'); } catch {}
   try { s.exec('ALTER TABLE usuarios ADD COLUMN bloqueado_ate TEXT'); } catch {}
   // mudança do Postgres para o disco: copia os dados do banco antigo uma vez só

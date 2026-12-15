@@ -101,6 +101,24 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .inst-modal .ic img{width:56px;height:56px;border-radius:13px}
 .inst-modal .fechar{width:100%;border:0;border-radius:99px;padding:13px;background:#1E1712;color:#fff;font-weight:800;font-size:15px}
 .inst-modal .alerta{background:#FDE7D8;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
+.seg2{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.seg2 button{flex:1;min-width:120px;border:2px solid #E5D8BF;background:#fff;border-radius:12px;padding:10px;font-weight:800;cursor:pointer}
+.seg2 button[aria-pressed="true"]{border-color:#F46A18;background:#FDE7D8;color:#9A4A10}
+.ngrade{display:grid;grid-template-columns:52px 1fr 1fr;gap:4px;max-height:430px;overflow:auto;border:1px solid #E5D8BF;border-radius:12px;padding:8px;background:#fff}
+.ngrade .h{font-size:12px;font-weight:800;color:#7a6f60;display:flex;align-items:center}
+.ngrade .cab{font-weight:900;text-align:center;font-size:13px;position:sticky;top:-8px;background:#fff;padding:4px 0}
+.ngrade button{border:1px solid #E5D8BF;background:#F4FAF2;border-radius:8px;height:30px;font-size:12px;font-weight:800;cursor:pointer;color:#2b2116}
+.ngrade button.oc{background:#FBE3E1;color:#B3261E;cursor:not-allowed}
+.ngrade button.sel{background:#F46A18;color:#fff;border-color:#F46A18}
+.ngrade button.ini{background:#F9A66C;color:#fff}
+.chips-donos{display:flex;gap:8px;flex-wrap:wrap}
+.chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
+.chips-donos button[aria-pressed="true"]{border-color:#1E8A5F;background:#E3F4EC;color:#14613F}
+.conta{margin-top:8px;font-size:14px;background:#FBF6EC;border-radius:12px;padding:10px 12px}
+.conta:empty{display:none}
+.linkpix{margin-top:12px;background:#E3F4EC;border-radius:12px;padding:12px;font-size:14px;word-break:break-all}
+.linkpix .bts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.linkpix a,.linkpix button{display:inline-block;border:0;border-radius:99px;padding:8px 14px;font-weight:800;background:#1E8A5F;color:#fff;text-decoration:none;cursor:pointer}
 </style>
 </head>
 <body>
@@ -141,32 +159,51 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 
   <section id="aba-nova" hidden>
     <div class="card">
-      <p class="vazio" style="margin-top:0">Para reservas combinadas por fora (telefone, pessoalmente) ou para bloquear datas. Não gera PIX.</p>
+      <p class="vazio" style="margin-top:0">Para reservas combinadas por fora (telefone, pessoalmente) ou para bloquear horários. O PIX, quando escolhido, sai pelo Mercado Pago e confirma sozinho.</p>
       <form id="f-nova">
         <div class="grid2">
           <div><label>Tipo</label><select id="n-tipo"><option value="quadra">Quadra</option><option value="evento">Evento</option><option value="bloqueio">Bloqueio</option></select></div>
           <div><label>Data</label><input type="date" id="n-data" required></div>
         </div>
+        <div id="n-alvo-box" hidden><label>O que bloquear</label>
+          <div class="seg2"><button type="button" data-alvo="tudo" aria-pressed="true">Arena completa</button><button type="button" data-alvo="quadras" aria-pressed="false">Quadras</button></div>
+        </div>
+        <div id="n-esp-box" hidden><label>Espaço</label>
+          <div class="seg2"><button type="button" data-esp="arena" aria-pressed="true">Arena Completa</button><button type="button" data-esp="quiosque" aria-pressed="false">Quiosque</button></div>
+        </div>
         <div class="grid2" id="n-horas">
           <div><label>Início</label><input type="time" id="n-ini" step="1800"></div>
           <div><label>Fim</label><input type="time" id="n-fim" step="1800"></div>
         </div>
+        <div id="n-grade-box" hidden>
+          <label>Horário nas quadras <small class="vazio" id="n-grade-msg">toque no horário em que começa</small></label>
+          <div class="ngrade" id="n-grade"></div>
+        </div>
         <div class="grid2">
-          <div id="n-q-box"><label>Quadra</label><select id="n-q"><option value="auto">1 quadra · automática (Quadra 1 se livre)</option><option value="1">Quadra 1</option><option value="2">Quadra 2</option><option value="1,2">As duas quadras</option></select></div>
-          <div id="n-esp-box" hidden><label>Espaço</label><select id="n-esp"><option value="arena">Arena Completa</option><option value="quiosque">Quiosque</option><option value="tudo">Tudo (bloqueia o dia)</option></select></div>
-          <div><label>Valor combinado (R$) <small class="vazio">vazio = preço da tabela</small></label><input type="number" step="0.01" id="n-valor"></div>
+          <div><label>Valor combinado (R$) <small class="vazio" id="n-valor-dica">vazio = preço da tabela</small></label><input type="number" step="0.01" id="n-valor"></div>
+          <div></div>
         </div>
         <div class="grid2">
           <div><label>Responsável</label><input id="n-resp"></div>
-          <div><label>Telefone</label><input id="n-tel"></div>
+          <div><label>Telefone (WhatsApp)</label><input id="n-tel" inputmode="tel"></div>
         </div>
         <div class="grid2">
-          <div><label>Situação</label><select id="n-status"><option value="confirmada">Confirmada (paga)</option><option value="pendente">A receber (segura a data)</option></select></div>
-          <div><label>Observação</label><input id="n-obs"></div>
+          <div><label>Situação</label><select id="n-pag"></select><small class="vazio" id="n-pag-dica"></small></div>
+          <div id="n-obs-box"><label>Observação</label><input id="n-obs"></div>
+        </div>
+        <div id="n-quem-box" hidden>
+          <label>Quem vai jogar?</label>
+          <div class="chips-donos" id="n-donos"></div>
+          <div class="grid2" style="margin-top:8px">
+            <div><label>Quantas pessoas vão jogar</label><input type="number" id="n-jog" min="1" max="40" inputmode="numeric" placeholder="ex: 6"></div>
+            <div><label>Observação</label><input id="n-obs2"></div>
+          </div>
+          <div class="conta" id="n-conta"></div>
         </div>
         <label id="n-fixo-box" style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="n-fixo" style="width:auto"> Horário fixo: repete toda semana nesse dia e horário</label>
         <button class="btn">Salvar reserva</button>
         <div class="msg" id="n-msg"></div>
+        <div class="linkpix" id="n-link" hidden></div>
       </form>
     </div>
   </section>
@@ -366,15 +403,16 @@ function itemReserva(r) {
   const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}` : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`) + (r.tipo === 'quadra' ? ({ volei: ' · 🏐 Vôlei', futevolei: ' · ⚽ Futevôlei' }[r.esporte] || ' · 🎾 Beach') : '');
   const hora = r.inicio ? `${r.inicio}–${r.fim}` : 'dia todo';
   const inativo = ['cancelada','expirada'].includes(r.status);
-  const pago = r.valor_pix && r.valor_pix < r.valor ? ` · pago ${brl(r.valor_pix)} · falta ${brl(r.valor - r.valor_pix)}` : r.valor_pix && r.valor_pix >= r.valor && r.tipo === 'evento' ? ' · quitado' : '';
+  const pago = r.status === 'pendente' ? (r.mp_payment_id && r.valor_pix < r.valor ? ` · PIX de ${brl(r.valor_pix)} enviado` : '') : r.valor_pix && r.valor_pix < r.valor ? ` · pago ${brl(r.valor_pix)} · falta ${brl(r.valor - r.valor_pix)}` : r.valor_pix && r.valor_pix >= r.valor && r.tipo === 'evento' ? ' · quitado' : '';
   const acoes = [];
   if (['pendente','expirada'].includes(r.status)) acoes.push(`<button class="b pri" data-acao="confirmar" data-id="${r.id}">Marcar pago</button>`);
-  if (r.status === 'pendente' && $('#aviso-teste').hidden === false && r.origem === 'site') acoes.push(`<button class="b" data-acao="simular_pago" data-id="${r.id}">Simular PIX</button>`);
+  if (r.status === 'pendente' && r.mp_payment_id && r.origem === 'admin') acoes.push(`<button class="b" data-link="${r.id}">Copiar link do PIX</button>`);
+  if (r.status === 'pendente' && $('#aviso-teste').hidden === false && (r.origem === 'site' || r.mp_payment_id)) acoes.push(`<button class="b" data-acao="simular_pago" data-id="${r.id}">Simular PIX</button>`);
   if (!['cancelada'].includes(r.status) && r.tipo !== 'bloqueio') acoes.push(`<button class="b" data-editar-valor="${r.id}" data-valor="${r.valor}">Editar valor</button>`);
   if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">Cancelar</button>`);
   return `<div class="item ${inativo ? 'riscado' : ''}">
     <div class="hora">${hora}</div>
-    <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.status === 'pendente' ? (r.origem === 'site' ? 'aguardando PIX' : 'a receber') : r.status}</span>
+    <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
       <div><b>${esc(r.resp) || '—'}</b> ${r.telefone ? `· <a href="tel:${esc(r.telefone)}">${esc(r.telefone)}</a>` : ''}</div>
       <small>${brl(r.valor)}${pago} · ${r.origem === 'site' ? 'pelo site' : r.por ? `pelo painel · <b class="por">por ${esc(r.por)}</b>` : 'pelo painel'}${r.obs ? ` · ${esc(r.obs)}` : ''}</small>${historicoHtml(r)}</div>
     <div class="acoes">${acoes.join('')}</div></div>`;
@@ -387,6 +425,7 @@ function itemFixo(f) {
     <div class="acoes">${f.cedeAoEvento ? '' : `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-cancelar="${!f.cancelado}">${f.cancelado ? 'Reativar' : 'Cancelar neste dia'}</button>`}</div></div>`;
 }
 function bindAcoes(depois = carregarAgenda) {
+  document.querySelectorAll('[data-link]').forEach((b) => b.onclick = () => { const l = `${location.origin}/pagar/${b.dataset.link}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Link copiado!'; }, () => prompt('Link do PIX:', l)); });
   document.querySelectorAll('[data-editar-valor]').forEach((b) => b.onclick = async () => {
     const atual = Number(b.dataset.valor).toFixed(2).replace('.', ',');
     const novo = prompt('Valor total combinado (R$). Ex.: 1500. O link do restante sai só com a diferença do que já foi pago:', atual);
@@ -449,38 +488,151 @@ function renderCalDia() {
 
 // ---------- nova reserva ----------
 $('#n-data').value = hojeStr();
+const DONOS = ['Guilherme', 'Jussara', 'Juliana', 'Tiago'];
+const nv = { alvo: 'tudo', esp: 'arena', dia: null, ini: null, fim: null, quadras: [], donos: [] };
+const OPC = {
+  evento: [['pago', 'Paga (direto no MP ou já recebida)'], ['sinal', 'Gerar PIX do sinal (20%)'], ['total', 'Gerar PIX de 100%'], ['receber', 'A receber · segura a data (PIX sai 24h antes)']],
+  quadra: [['pago', 'Paga (direto no MP ou já recebida)'], ['total', 'Gerar PIX agora'], ['receber', 'A receber · segura o horário (PIX sai 24h antes)']],
+  bloqueioQ: [['sem', 'Sem pagamento (uso nosso)'], ['total', 'Gerar PIX agora']],
+  bloqueioA: [['sem', 'Sem pagamento (uso nosso)']],
+};
+const DICA = { sinal: 'O restante vai sozinho por link 24h antes do evento, no WhatsApp de vocês para mandar ao cliente.', total: 'O link do PIX aparece aqui depois de salvar, para mandar ao cliente.', receber: 'Fica reservado. 24h antes o PIX do valor todo é gerado e o link chega no WhatsApp de vocês.', pago: '', sem: '' };
+const brl2 = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const mins = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };
+$('#n-donos').innerHTML = DONOS.map((n) => `<button type="button" data-dono="${n}" aria-pressed="false">${n}</button>`).join('');
+document.querySelectorAll('[data-dono]').forEach((b) => b.onclick = () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); nv.donos = [...document.querySelectorAll('[data-dono][aria-pressed="true"]')].map((x) => x.dataset.dono); conta(); });
+document.querySelectorAll('[data-alvo]').forEach((b) => b.onclick = () => { nv.alvo = b.dataset.alvo; document.querySelectorAll('[data-alvo]').forEach((x) => x.setAttribute('aria-pressed', x === b)); ajustaForm(); });
+document.querySelectorAll('[data-esp]').forEach((b) => b.onclick = () => { nv.esp = b.dataset.esp; document.querySelectorAll('[data-esp]').forEach((x) => x.setAttribute('aria-pressed', x === b)); horasPadrao(); conta(); });
+const deQuadra = () => { const t = $('#n-tipo').value; return t === 'quadra' || (t === 'bloqueio' && nv.alvo === 'quadras'); };
+async function carregaDia() {
+  try { nv.dia = await api(`/admin/api/dia?data=${$('#n-data').value}`); } catch { nv.dia = null; }
+  horasPadrao(); renderGrade(); conta();
+}
+// horários já preenchidos (dá para mudar): evento da arena 07–23; quiosque na semana 17–23, no fim de semana/feriado 07–23
+function horasPadrao() {
+  const t = $('#n-tipo').value; const d = nv.dia; if (!d) return;
+  if (t === 'evento') { $('#n-ini').value = nv.esp === 'quiosque' && !d.fimDeSemana ? '17:00' : d.abre; $('#n-fim').value = d.fecha; }
+  else if (t === 'bloqueio' && nv.alvo === 'tudo') { $('#n-ini').value = d.abre; $('#n-fim').value = d.fecha; }
+  if (t === 'evento') $('#n-valor-dica').textContent = `vazio = tabela (${brl2(nv.esp === 'quiosque' ? d.precoQuiosque : d.precoArena)})`;
+  else $('#n-valor-dica').textContent = 'vazio = preço da tabela';
+}
+function opcoes() {
+  const t = $('#n-tipo').value; const k = t === 'bloqueio' ? (nv.alvo === 'quadras' ? 'bloqueioQ' : 'bloqueioA') : t;
+  const atual = $('#n-pag').value;
+  $('#n-pag').innerHTML = OPC[k].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  if (OPC[k].some(([v]) => v === atual)) $('#n-pag').value = atual;
+  dicaPag();
+}
+function dicaPag() { $('#n-pag-dica').textContent = DICA[$('#n-pag').value] || ''; quemVisivel(); conta(); }
+function quemVisivel() {
+  const pag = $('#n-pag').value;
+  const mostra = deQuadra() && pag !== 'sem';
+  $('#n-quem-box').hidden = !mostra; $('#n-obs-box').hidden = mostra;
+}
+$('#n-pag').onchange = dicaPag;
 function ajustaForm() {
   const t = $('#n-tipo').value;
-  $('#n-q-box').hidden = t === 'evento';
-  $('#n-esp-box').hidden = t === 'quadra';
-  $('#n-horas').hidden = false;
+  $('#n-alvo-box').hidden = t !== 'bloqueio';
+  $('#n-esp-box').hidden = t !== 'evento';
+  $('#n-grade-box').hidden = !deQuadra();
+  $('#n-horas').hidden = deQuadra();
   $('#n-fixo-box').hidden = t !== 'quadra';
-  [...$('#n-esp').options].forEach((o) => o.hidden = (t === 'evento' && o.value === 'tudo'));
-  if (t === 'evento' && $('#n-esp').value === 'tudo') $('#n-esp').value = 'arena';
+  $('#n-valor').parentElement.hidden = t === 'bloqueio' && nv.alvo === 'tudo';
+  opcoes(); horasPadrao(); renderGrade(); conta();
 }
-$('#n-tipo').onchange = ajustaForm; ajustaForm();
+// tabela das quadras igual à do site: toque no começo e depois no fim; toque na outra quadra para pegar as duas
+function renderGrade() {
+  if (!deQuadra() || !nv.dia) { $('#n-grade').innerHTML = ''; return; }
+  const g = nv.dia.grade; const p = nv.dia.passo || 30;
+  let h = '<div class="cab"></div><div class="cab">Quadra 1</div><div class="cab">Quadra 2</div>';
+  for (const l of g) {
+    const m = mins(l.hora); h += `<div class="h">${l.hora}</div>`;
+    for (const q of [1, 2]) {
+      const oc = l[`q${q}`]; const dentro = nv.ini !== null && nv.quadras.includes(q) && m >= nv.ini && m < (nv.fim ?? nv.ini + p);
+      const cls = oc ? 'oc' : dentro ? (nv.fim === null ? 'ini' : 'sel') : '';
+      h += `<button type="button" class="${cls}" data-m="${m}" data-q="${q}" ${oc ? 'disabled' : ''}>${oc ? '✕' : dentro && m === nv.ini ? l.hora : ''}</button>`;
+    }
+  }
+  $('#n-grade').innerHTML = h;
+  $('#n-grade').querySelectorAll('button[data-m]').forEach((b) => b.onclick = () => toque(Number(b.dataset.m), Number(b.dataset.q)));
+  const msg = nv.ini === null ? 'toque no horário em que começa' : nv.fim === null ? `começa às ${hhmm(nv.ini)} · agora toque no horário em que termina` : `${hhmm(nv.ini)} às ${hhmm(nv.fim)} · ${nv.quadras.length === 2 ? 'Quadras 1 e 2' : 'Quadra ' + nv.quadras[0]} (toque na outra quadra para incluir/tirar)`;
+  $('#n-grade-msg').textContent = msg;
+}
+function livre(q, a, b) { const p = nv.dia.passo || 30; return nv.dia.grade.every((l) => { const m = mins(l.hora); return m < a || m >= b || !l[`q${q}`]; }); }
+function toque(m, q) {
+  const p = nv.dia.passo || 30;
+  if (nv.ini !== null && nv.fim !== null && m >= nv.ini && m < nv.fim && !nv.quadras.includes(q)) { if (livre(q, nv.ini, nv.fim)) nv.quadras = [...nv.quadras, q].sort(); else alert('A outra quadra não está livre nesse horário todo.'); }
+  else if (nv.ini !== null && nv.fim !== null && m >= nv.ini && m < nv.fim && nv.quadras.includes(q) && nv.quadras.length === 2) { nv.quadras = nv.quadras.filter((x) => x !== q); }
+  else if (nv.ini === null || nv.fim !== null || m < nv.ini || !nv.quadras.includes(q)) { nv.ini = m; nv.fim = null; nv.quadras = [q]; }
+  else { const fim = m + p; if (fim - nv.ini < 60) { nv.fim = nv.ini + 60; } else nv.fim = fim; if (!livre(q, nv.ini, nv.fim)) { alert('Tem horário ocupado no meio. Escolha um fim antes.'); nv.fim = null; } }
+  renderGrade(); conta();
+}
+function valorBase() {
+  if ($('#n-valor').value !== '') return Number($('#n-valor').value);
+  const t = $('#n-tipo').value; const d = nv.dia; if (!d) return 0;
+  if (t === 'evento') return nv.esp === 'quiosque' ? d.precoQuiosque : d.precoArena;
+  if (deQuadra() && nv.ini !== null && nv.fim !== null) return Math.round(d.valorHora * (nv.fim - nv.ini) / 60 * nv.quadras.length * 100) / 100;
+  return 0;
+}
+function conta() {
+  const el = $('#n-conta'); if (!el) return;
+  if ($('#n-quem-box').hidden) { el.innerHTML = ''; return; }
+  const total = valorBase(); const N = Number($('#n-jog').value) || 0;
+  if (!total) { el.innerHTML = 'Escolha o horário para ver o valor.'; return; }
+  if (!N) { el.innerHTML = `Valor: <b>${brl2(total)}</b>. Informe quantas pessoas vão jogar para descontar a parte de quem não paga.`; return; }
+  const donos = nv.donos.slice(0, N); const por = Math.round(total / N * 100) / 100; const pag = N - donos.length; const cobra = Math.round(por * pag * 100) / 100;
+  el.innerHTML = `${brl2(total)} ÷ ${N} = <b>${brl2(por)}</b> por pessoa${donos.length ? ` · ${donos.join(' e ')} não paga${donos.length > 1 ? 'm' : ''}` : ''}<br>${pag > 0 ? `PIX de <b>${brl2(cobra)}</b> (${pag} pessoa${pag > 1 ? 's' : ''})` : 'Ninguém paga: fica sem cobrança.'}`;
+}
+$('#n-jog').oninput = conta; $('#n-valor').oninput = conta;
+$('#n-tipo').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; ajustaForm(); };
+$('#n-data').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; carregaDia(); };
+ajustaForm(); carregaDia();
+function linkPix(r) {
+  const tel = String(r.telefone || '').replace(/\D/g, ''); const n = tel.length === 10 || tel.length === 11 ? '55' + tel : tel;
+  const msg = `Olá, ${String(r.resp || '').split(' ')[0]}! Segue o link pra pagar sua reserva na Arena Kanoa (${brl2(r.valor_pix)}) pelo PIX: ${r.link}`;
+  $('#n-link').innerHTML = `<b>PIX de ${brl2(r.valor_pix)} gerado.</b> Link para o cliente pagar:<br>${r.link}<div class="bts"><button type="button" id="n-copiar">Copiar link</button>${n ? `<a href="https://wa.me/${n}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Mandar no WhatsApp do cliente</a>` : ''}</div>`;
+  $('#n-link').hidden = false;
+  $('#n-copiar').onclick = () => navigator.clipboard.writeText(r.link).then(() => { $('#n-copiar').textContent = 'Copiado!'; });
+}
 $('#f-nova').onsubmit = async (e) => {
   e.preventDefault();
+  $('#n-link').hidden = true;
   const t = $('#n-tipo').value;
-  const body = { tipo: t, data: $('#n-data').value, inicio: $('#n-ini').value || null, fim: $('#n-fim').value || null,
-    quadras: t === 'evento' ? 0 : ($('#n-q').value === '1,2' ? 2 : 1), quadras_num: t === 'evento' ? null : $('#n-q').value, espaco: t === 'quadra' ? null : $('#n-esp').value,
+  const q = deQuadra();
+  if (q && (nv.ini === null || nv.fim === null)) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'Escolha o horário na tabela das quadras (começo e fim).'; return; }
+  const pag = $('#n-pag').value;
+  const body = { tipo: t, data: $('#n-data').value,
+    inicio: q ? hhmm(nv.ini) : ($('#n-ini').value || null), fim: q ? hhmm(nv.fim) : ($('#n-fim').value || null),
+    quadras: q ? nv.quadras.length : 0, quadras_num: q ? nv.quadras.join(',') : null,
+    espaco: t === 'evento' ? nv.esp : t === 'bloqueio' ? (nv.alvo === 'tudo' ? 'tudo' : null) : null,
     valor: $('#n-valor').value !== '' ? Number($('#n-valor').value) : null, resp: $('#n-resp').value, telefone: $('#n-tel').value,
-    status: $('#n-status').value, obs: $('#n-obs').value };
-  if (t === 'bloqueio' && body.espaco === 'tudo') { body.inicio = null; body.fim = null; }
+    pagamento: pag, obs: $('#n-quem-box').hidden ? $('#n-obs').value : $('#n-obs2').value,
+    jogadores: $('#n-quem-box').hidden ? null : (Number($('#n-jog').value) || null), donos: nv.donos };
+  if (t === 'bloqueio' && body.espaco === 'tudo') { body.valor = null; }
+  if ((pag === 'sinal' || pag === 'total' || pag === 'receber') && !body.resp) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'Informe o responsável (o nome vai no PIX).'; return; }
   if (t === 'quadra' && $('#n-fixo').checked) {
     try {
-      await salvarFixo({ nome: body.resp, quadras: body.quadras, quadra: ['1','2'].includes(body.quadras_num) ? Number(body.quadras_num) : null, inicio: body.inicio, fim: body.fim, dias: [new Date(`${body.data}T12:00:00`).getDay()] }, $('#n-msg'));
+      await salvarFixo({ nome: body.resp, quadras: body.quadras, quadra: nv.quadras.length === 1 ? nv.quadras[0] : null, inicio: body.inicio, fim: body.fim, dias: [new Date(`${body.data}T12:00:00`).getDay()] }, $('#n-msg'));
       if ($('#n-msg').className === 'msg ok') $('#n-msg').textContent = 'Fixo criado: aparece toda semana na Agenda (aba Fixos para mudar).';
-      $('#f-nova').reset(); $('#n-data').value = body.data; ajustaForm();
+      limpaNova(body.data);
     } catch (er) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = er.message; }
     return;
   }
   try {
-    await api('/admin/api/reservas', { method: 'POST', body: JSON.stringify(body) });
-    $('#n-msg').className = 'msg ok'; $('#n-msg').textContent = 'Reserva salva.';
-    $('#f-nova').reset(); $('#n-data').value = body.data; ajustaForm();
+    const r = await api('/admin/api/reservas', { method: 'POST', body: JSON.stringify(body) });
+    $('#n-msg').className = 'msg ok';
+    $('#n-msg').textContent = pag === 'receber' ? 'Reserva salva. O PIX sai sozinho 24h antes e o link chega no WhatsApp de vocês.' : 'Reserva salva.';
+    if (r.link) linkPix(r);
+    limpaNova(body.data);
   } catch (er) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = er.message; }
 };
+function limpaNova(data) {
+  ['#n-valor', '#n-resp', '#n-tel', '#n-obs', '#n-obs2', '#n-jog'].forEach((k) => $(k).value = '');
+  $('#n-fixo').checked = false; nv.ini = null; nv.fim = null; nv.quadras = []; nv.donos = [];
+  document.querySelectorAll('[data-dono]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  $('#n-data').value = data; carregaDia();
+}
 
 // ---------- configurações ----------
 async function carregarCfg() {
