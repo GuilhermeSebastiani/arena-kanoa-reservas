@@ -127,6 +127,11 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .modal textarea,#manut textarea{width:100%;min-height:70px;padding:10px;border:2px solid #E5D8BF;border-radius:12px;font:inherit}
 .tag.t-manut{background:#FFF0C2;color:#5C4300}
 .conv{background:#E3F4EC;border:2px solid #9ED3B6;border-radius:14px;padding:10px 12px;margin:8px 0;font-size:14px}.conv button{margin-left:8px}
+.rel-top{display:flex;align-items:center;gap:10px}.rel-top b{font:900 18px var(--display);text-transform:uppercase}
+.rel-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px}.rel-cards .card{margin:0}.rel-cards b{display:block;font:900 22px var(--display)}.rel-cards small{display:block;color:var(--muted);font-size:12px}
+.rel-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.rel-g .card{margin:0}
+.barra{display:grid;grid-template-columns:110px 1fr 44px;gap:8px;align-items:center;font-size:13px;margin:4px 0}.barra i{display:block;height:12px;border-radius:6px;background:#F46A18;min-width:2px}.barra span:last-child{text-align:right;font-weight:800}
+.rank{width:100%;border-collapse:collapse;font-size:13px}.rank td,.rank th{padding:6px 4px;border-bottom:1px solid #EFE6D6;text-align:left}.rank th{font-size:11px;color:#7A6B57}.rank td.n,.rank th.n{text-align:right}
 .relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
 .resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
@@ -181,6 +186,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
     <button data-aba="cal">Calendário</button>
     <button data-aba="agenda">Agenda</button>
     <button data-aba="manut">🔧 Manutenção</button>
+    <button data-aba="rel">📊 Relatórios</button>
     <button data-aba="config">Configurações</button>
     <button data-aba="usu">Usuários</button>
   </nav>
@@ -271,6 +277,11 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   <section id="aba-manut" hidden>
     <div class="card" id="manut"></div>
     <div class="card"><h2 style="margin-top:0">Manutenções marcadas</h2><div id="mn-lista"><p class="vazio">Carregando…</p></div></div>
+  </section>
+
+  <section id="aba-rel" hidden>
+    <div class="card rel-top"><button class="b" type="button" id="rel-ant">‹</button><b id="rel-mes"></b><button class="b" type="button" id="rel-prox">›</button><button class="b" type="button" id="rel-csv" style="margin-left:auto">⬇️ Baixar planilha do mês</button></div>
+    <div id="rel-corpo"><p class="vazio">Carregando…</p></div>
   </section>
 
   <section id="aba-fixos" hidden>
@@ -420,13 +431,14 @@ $('#sair').onclick = async () => { await fetch('/admin/logout', { method: 'POST'
 
 document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   document.querySelectorAll('nav button').forEach((x) => x.setAttribute('aria-pressed', x === b));
-  ['agenda','cal','nova','fixos','config','usu','manut'].forEach((a) => $(`#aba-${a}`).hidden = a !== b.dataset.aba);
+  ['agenda','cal','nova','fixos','config','usu','manut','rel'].forEach((a) => $(`#aba-${a}`).hidden = a !== b.dataset.aba);
   if (b.dataset.aba === 'agenda') carregarAgenda();
   if (b.dataset.aba === 'cal') carregarCal();
   if (b.dataset.aba === 'config') { carregarCfg(); carregarPromos(); }
   if (b.dataset.aba === 'usu') { carregarUsu(); carregarAvisos(); }
   if (b.dataset.aba === 'fixos') carregarFixos();
   if (b.dataset.aba === 'manut') abrirManut();
+  if (b.dataset.aba === 'rel') carregarRel();
 });
 
 let souDono = false;
@@ -435,6 +447,46 @@ async function abrir() {
   try { const eu = await api('/admin/api/eu'); souDono = !!eu.dono; document.querySelectorAll('.so-dono').forEach((x) => x.hidden = !souDono); $('#eu-nome').textContent = eu.nome; preparaEu(eu.nome); $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); carregaDia(); $('#app').hidden = false; } catch (e) { if (e.message !== 'login') alert(e.message); }
 }
 
+
+// ---------- relatórios ----------
+let relMes = hojeStr().slice(0, 7);
+const MES_NOME = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const mudaMes = (m, d) => { let [y, mm] = m.split('-').map(Number); mm += d; if (mm < 1) { mm = 12; y--; } if (mm > 12) { mm = 1; y++; } return `${y}-${String(mm).padStart(2, '0')}`; };
+async function carregarRel() {
+  const [y, m] = relMes.split('-').map(Number); $('#rel-mes').textContent = `${MES_NOME[m - 1]} ${y}`;
+  $('#rel-corpo').innerHTML = '<p class="vazio">Carregando…</p>';
+  let r; try { r = await api(`/admin/api/relatorio?mes=${relMes}`); } catch (e) { $('#rel-corpo').textContent = e.message; return; }
+  const barras = (pares) => { const mx = Math.max(1, ...pares.map((p) => p[1])); return pares.map(([k, v]) => `<div class="barra"><span>${esc(k)}</span><i style="width:${Math.round(v / mx * 100)}%"></i><span>${v}</span></div>`).join('') || '<p class="vazio">Sem dados.</p>'; };
+  const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  $('#rel-corpo').innerHTML = `
+    <div class="rel-cards">
+      <div class="card"><small>Recebido no PIX</small><b>${brl(r.recebido)}</b><small>${brl(r.recebidoSite)} pelo site</small></div>
+      <div class="card"><small>Jogos de quadra</small><b>${r.jogosQuadra + r.fixosPainel}</b><small>${r.avulsos} avulsos · ${r.fixoMensal + r.fixosPainel} de fixo</small></div>
+      <div class="card"><small>Pessoas que jogaram</small><b>${r.jogadores}</b><small>${r.semInfo ? `+ ${r.semInfo} reserva${r.semInfo > 1 ? 's' : ''} sem nº de jogadores` : 'contando pelas divisões do PIX'}</small></div>
+      <div class="card"><small>Ocupação das quadras</small><b>${String(r.ocupacao).replace('.', ',')}%</b><small>${String(r.horasQuadra).replace('.', ',')} h de quadra usadas</small></div>
+      <div class="card"><small>Eventos</small><b>${r.eventos.length}</b><small>${brl(r.eventosValor)} em eventos</small></div>
+      <div class="card"><small>Donos que jogaram</small><b>${r.isentoN}</b><small>${brl(r.isentoValor)} que vocês não pagaram</small></div>
+      <div class="card"><small>Cancelamentos</small><b>${r.cancelados}</b><small>${r.devolvido ? `${brl(r.devolvido)} devolvidos no PIX` : 'nenhum PIX devolvido'}</small></div>
+      <div class="card"><small>Por onde reservaram</small><b>${r.pelosite} · ${r.pelopainel}</b><small>site · painel</small></div>
+    </div>
+    <div class="rel-g">
+      <div class="card"><h3 style="margin-top:0">🏆 Quem mais joga</h3>${r.ranking.length ? `<table class="rank"><tr><th>#</th><th>Nome</th><th class="n">Jogos</th><th class="n">Horas</th><th class="n">Pagou</th></tr>${r.ranking.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.nome)}</td><td class="n">${p.jogos}</td><td class="n">${String(Math.round(p.horas * 10) / 10).replace('.', ',')}</td><td class="n">${p.pago ? brl(p.pago) : '—'}</td></tr>`).join('')}</table><small class="vazio">Conta cada nome que aparece nas reservas e nas divisões do PIX.</small>` : '<p class="vazio">Sem jogos no mês.</p>'}</div>
+      <div class="card"><h3 style="margin-top:0">📅 Fixos (toda semana)</h3>${r.grupos.length ? `<table class="rank"><tr><th>Grupo</th><th class="n">Vezes</th><th class="n">Horas de quadra</th></tr>${r.grupos.map((g) => `<tr><td>${esc(g.nome)}</td><td class="n">${g.vezes}</td><td class="n">${String(g.horas).replace('.', ',')}</td></tr>`).join('')}</table>` : '<p class="vazio">Sem fixos no mês.</p>'}</div>
+      <div class="card"><h3 style="margin-top:0">Dias mais movimentados</h3>${barras([1, 2, 3, 4, 5, 6, 0].map((d) => [DIAS[d], r.porDia[d]]))}</div>
+      <div class="card"><h3 style="margin-top:0">Horários mais procurados</h3>${barras(r.porHora)}</div>
+      <div class="card"><h3 style="margin-top:0">Esportes</h3>${barras(r.porEsporte)}</div>
+      <div class="card"><h3 style="margin-top:0">🎉 Eventos</h3>${r.eventos.length ? `<table class="rank"><tr><th>Dia</th><th>Quem</th><th>Espaço</th><th class="n">Valor</th></tr>${r.eventos.map((e) => `<tr><td>${e.data.slice(8)}/${e.data.slice(5, 7)}</td><td>${esc(e.resp || '')}</td><td>${e.espaco === 'quiosque' ? 'Quiosque' : 'Arena'}</td><td class="n">${brl(e.valor)}</td></tr>`).join('')}</table>` : '<p class="vazio">Sem eventos no mês.</p>'}${r.manutencoes ? `<p class="vazio">🔧 ${r.manutencoes} manutenç${r.manutencoes > 1 ? 'ões' : 'ão'} no mês.</p>` : ''}</div>
+    </div>`;
+}
+$('#rel-ant').onclick = () => { relMes = mudaMes(relMes, -1); carregarRel(); };
+$('#rel-prox').onclick = () => { relMes = mudaMes(relMes, 1); carregarRel(); };
+$('#rel-csv').onclick = async () => {
+  const r = await api(`/admin/api/relatorio?mes=${relMes}&csv=1`);
+  const cols = ['data', 'inicio', 'fim', 'tipo', 'quadras', 'resp', 'status', 'valor', 'pago', 'origem', 'obs'];
+  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const txt = '\ufeff' + [cols.join(';'), ...r.linhas.map((l) => cols.map((c) => typeof l[c] === 'number' ? String(l[c]).replace('.', ',') : q(l[c])).join(';'))].join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' })); a.download = `arena-kanoa-${relMes}.csv`; a.click();
+};
 
 // ---------- manutenção ----------
 const mn = { alvo: 'q1', diaTodo: true };

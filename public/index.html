@@ -1376,12 +1376,14 @@ function mostrarPix(r) {
   $('#status-txt').textContent = !r.copia ? 'Fale com a gente no Direct @arenakanoa para combinar o pagamento.' : manual ? 'Depois de pagar, a Arena confere e confirma sua reserva. Pode fechar esta página: ela fica salva neste celular.' : 'Aguardando pagamento…';
   $('#resumo-pix').innerHTML = resumoReserva(r);
   renderPartes(r, $('#partes-pix'));
-  if (r.partes) { $('#passo-pix h2').textContent = 'Pague a sua parte'; $('#status-txt').textContent = 'Pague a sua parte para garantir a quadra. Depois disso, a galera tem 1 hora para pagar: mande o link para eles!'; }
+  if (r.partes) { $('#passo-pix h2').textContent = 'Pague a sua parte'; $('#status-txt').textContent = r.painel ? 'Pague pelo PIX abaixo. Assim que cair, aparece como pago para a galera.' : 'Pague a sua parte para garantir a quadra. Depois disso, a galera tem 1 hora para pagar: mande o link para eles!'; }
   $('#btn-simular').hidden = !st.cfg.modoTeste;
   $('#contatos-pix').innerHTML = contatos(r, false);
   window.scrollTo({ top: 0 });
   clearInterval(tick); clearInterval(poll);
   const fim = Date.parse(r.expiraEm);
+  // PIX gerado pelo painel (ex.: bloqueio que virou cobrança): só o PIX, sem contagem nem prazo na tela
+  if (r.painel) { $('#prazo').innerHTML = ''; poll = setInterval(verificar, 5000); return; }
   // prazo longo: mostra o horário limite (ex.: "Pague até 17:56"); nos últimos 30 min, mostra a contagem
   const limite = new Date(fim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const atualiza = () => {
