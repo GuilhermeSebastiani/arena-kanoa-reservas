@@ -122,6 +122,8 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .conta{margin-top:8px;font-size:14px;background:#FBF6EC;border-radius:12px;padding:10px 12px}
 .conta:empty{display:none}
 .pagadores .pg{display:grid;grid-template-columns:1fr 130px 36px;gap:8px;margin-top:6px;align-items:center}
+.chips-donos button.trava{cursor:default}.chips-donos button.trava::after{content:' 🔒';font-size:11px}
+.pagadores .pg.dono .resp-nome{background:#E3F4EC;color:#14613F}.pagadores .pg.dono .pago{font-size:13px;font-weight:800;color:#14613F;align-self:center}
 .pagadores .pg .resp-nome{padding:11px 12px;border-radius:12px;background:#F4EEE2;font-weight:800}
 .pagadores .pg button{border:0;background:#FBE3E1;color:#B3261E;border-radius:10px;height:38px;font-weight:900;cursor:pointer}
 .pagadores .mais{margin-top:8px;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:8px 12px;font-weight:800;cursor:pointer}
@@ -627,7 +629,10 @@ const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m %
 const mins = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };
 $('#n-donos').innerHTML = DONOS.map((n) => `<button type="button" data-dono="${n}" aria-pressed="false">${n}</button>`).join('');
 const marcaDono = (n, on) => { const b = document.querySelector(`[data-dono="${n}"]`); if (b) b.setAttribute('aria-pressed', on); nv.donos = [...document.querySelectorAll('[data-dono][aria-pressed="true"]')].map((x) => x.dataset.dono); };
-document.querySelectorAll('[data-dono]').forEach((b) => b.onclick = () => { marcaDono(b.dataset.dono, b.getAttribute('aria-pressed') !== 'true'); conta(); });
+document.querySelectorAll('[data-dono]').forEach((b) => b.onclick = () => {
+  // se eu sou o responsável, eu estou jogando: meu nome fica travado (para não jogar, use "Não, é para outra pessoa")
+  if (euSouResp() && b.dataset.dono === meuDono) { $('#n-eu-dica').textContent = 'Você é o responsável, então está jogando. Se não for jogar, toque em "Não, é para outra pessoa".'; return; }
+  marcaDono(b.dataset.dono, b.getAttribute('aria-pressed') !== 'true'); conta(); });
 // quem está logado: se for um dos donos, pergunta se vai jogar. "Sim" = ele é o responsável (não precisa digitar nome nem telefone).
 // "Não" = abre responsável e telefone; mesmo assim ele pode se marcar nos donos (foi convidado para jogar).
 const TEL_DONO = { Guilherme: '67999711303', Jussara: '67996535463', Juliana: '67998158150', Tiago: '67998471313' };
@@ -636,6 +641,7 @@ const euSouResp = () => !!meuDono && nv.euResp;
 function euJoga() {
   if (!meuDono) return;
   document.querySelectorAll('[data-eu]').forEach((x) => x.setAttribute('aria-pressed', (x.dataset.eu === 'sim') === nv.euResp));
+  document.querySelectorAll('[data-dono]').forEach((x) => x.classList.toggle('trava', nv.euResp && x.dataset.dono === meuDono));
   $('#n-eu-dica').textContent = nv.euResp ? `A reserva fica no seu nome e a sua parte já conta como paga.` : `Digite o responsável abaixo. Se você também for jogar, toque no seu nome nos donos.`;
   arrumaResp();
 }
@@ -734,6 +740,7 @@ function conta() {
   const el = $('#n-conta'); if (!el) return;
   $('#n-pagadores').hidden = !['total', 'receber'].includes($('#n-pag').value);
   if ($('#n-quem-box').hidden) { el.innerHTML = ''; return; }
+  linhaResp();
   const total = valorBase(); const N = Number($('#n-jog').value) || 0;
   if (!total) { el.innerHTML = 'Escolha o horário para ver o valor.'; return; }
   if (!N) { el.innerHTML = `Valor: <b>${brl2(total)}</b>. Informe quantas pessoas vão jogar para descontar a parte de quem não paga.`; return; }
@@ -755,20 +762,24 @@ $('#n-pg-mais').onclick = () => { linhaPg().querySelector('input').focus(); cont
 function nomeResp() { return euSouResp() ? meuDono : $('#n-resp').value.trim(); }
 // linha fixa do responsável no topo da lista (some se ele é dono e não paga)
 function linhaResp() {
+  // donos que jogam aparecem na lista já como pagos (não contam na soma)
+  document.querySelectorAll('#n-pg-lista .pg.dono').forEach((x) => x.remove());
+  [...nv.donos].reverse().forEach((n) => { const x = document.createElement('div'); x.className = 'pg dono'; x.innerHTML = `<div class="resp-nome">✅ ${esc(n)}</div><span class="pago">pago (dono)</span><span></span>`; $('#n-pg-lista').prepend(x); });
   const nome = nomeResp(); let d = $('#n-pg-lista .pg.resp');
-  const outros = document.querySelectorAll('#n-pg-lista .pg:not(.resp)').length;
+  const outros = document.querySelectorAll('#n-pg-lista .pg:not(.resp):not(.dono)').length;
   const precisa = nome && !nv.donos.includes(nome) && outros > 0;
   if (!precisa) { if (d) d.remove(); return; }
   if (!d) {
     d = document.createElement('div'); d.className = 'pg resp';
     d.innerHTML = `<div class="resp-nome"></div><select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}">${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select><span></span>`;
     d.children[1].onchange = () => { d.dataset.mexeu = '1'; conta(); };
-    $('#n-pg-lista').prepend(d);
+    const ult = [...document.querySelectorAll('#n-pg-lista .pg.dono')].pop();
+    if (ult) ult.after(d); else $('#n-pg-lista').prepend(d);
   }
   d.children[0].textContent = nome;
 }
 function pagadores() {
-  const rows = [...document.querySelectorAll('#n-pg-lista .pg')].map((d) => ({ nome: d.classList.contains('resp') ? d.children[0].textContent.trim() : d.children[0].value.trim(), pessoas: Number(d.children[1].value) })).filter((x) => x.nome);
+  const rows = [...document.querySelectorAll('#n-pg-lista .pg:not(.dono)')].map((d) => ({ nome: d.classList.contains('resp') ? d.children[0].textContent.trim() : d.children[0].value.trim(), pessoas: Number(d.children[1].value) })).filter((x) => x.nome);
   return rows;
 }
 function opcoesPessoas(sel, max) {
