@@ -639,16 +639,100 @@ async function gerarPixPainel(r, valor) {
   return pix;
 }
 // "a receber": o PIX do valor todo sai sozinho 24h antes e o link vai para o WhatsApp de vocês
+// ---------- PIX dividido por pagador (só pelo painel) ----------
+const lerPartes = (r) => { try { const a = JSON.parse(r.partes || 'null'); return Array.isArray(a) ? a : null; } catch { return null; } };
+function textoGrupo(r, partes) {
+  const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
+  const linhas = [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):'];
+  partes.forEach((x, i) => linhas.push(`• ${x.nome}: ${reais(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${BASE_PUB}/parte/${r.id}/${i}`}`));
+  return linhas.join('\n');
+}
+// gera (ou refaz, se venceu) o PIX de cada parte que ainda não foi paga
+async function gerarPixPartes(id, soVencidos = false) {
+  return exclusivo(async () => {
+    const r = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
+    const partes = lerPartes(r) || [];
+    const agora = agoraISO();
+    for (let i = 0; i < partes.length; i++) {
+      const x = partes[i];
+      if (x.status === 'pago') continue;
+      if (x.pixId && (soVencidos ? x.expira > agora : true) && !(x.expira <= agora)) continue;
+      const v = (Number(x.v) || 0) + 1;
+      const ate = new Date(Date.now() + 7 * 864e5);
+      try {
+        const pix = await mp.criarPix({ reservaId: `parte-${r.id}-${i}-${v}`, valor: x.valor, descricao: `Arena Kanoa - quadra ${r.data.slice(8)}/${r.data.slice(5, 7)} - ${x.nome}`, nome: x.nome,
+          email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: ate, notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
+        Object.assign(x, { v, pixId: pix.id, copia: pix.copia || null, qr: pix.qrBase64 || null, expira: ate.toISOString() });
+      } catch (e) { console.error('[parte pix]', e.message); }
+    }
+    await db.run('UPDATE reservas SET partes = $1, mp_payment_id = COALESCE(mp_payment_id, $2) WHERE id = $3', [JSON.stringify(partes), 'partes', id]);
+    return partes;
+  });
+}
+async function aplicarParte(id, i, pagoEm, quem) {
+  return exclusivo(async () => {
+    const r = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
+    const partes = r && lerPartes(r);
+    if (!partes || !partes[i] || partes[i].status === 'pago') return;
+    Object.assign(partes[i], { status: 'pago', pagoEm: pagoEm || agoraISO(), copia: null, qr: null });
+    const todos = partes.every((x) => x.status === 'pago');
+    const pagoTotal = L.round2(partes.filter((x) => x.status === 'pago').reduce((t, x) => t + x.valor, 0));
+    await db.run('UPDATE reservas SET partes = $1, valor_pix = $2 WHERE id = $3', [JSON.stringify(partes), pagoTotal, id]);
+    if (todos) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE id = $2 AND status = 'pendente'", [agoraISO(), id]);
+    await registrar(id, quem || { nome: 'Mercado Pago' }, `${partes[i].nome} pagou ${reais(partes[i].valor)}${todos ? ' (todos pagaram)' : ''}`);
+    const faltam = partes.filter((x) => x.status !== 'pago');
+    avisos.enviar(`💰 *${partes[i].nome} pagou ${reais(partes[i].valor)}* ✅\n${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}\n${todos ? 'Todos pagaram! 🎉' : `Faltam: ${faltam.map((x) => `${x.nome} (${reais(x.valor)})`).join(', ')}`}`).catch(() => {});
+  });
+}
+async function publicaParte(id, i) {
+  const r = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
+  const partes = r && lerPartes(r);
+  const x = partes && partes[i];
+  if (!x) return null;
+  if (x.status !== 'pago' && x.pixId && mp.modo() === 'mp') {
+    const ult = x.checado ? Date.parse(x.checado) : 0;
+    if (Date.now() - ult > 8000) {
+      x.checado = agoraISO(); await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(partes), id]);
+      try { const pg = await mp.consultar(x.pixId); if (pg && pg.status === 'approved') { await aplicarParte(id, i, pg.pagoEm); x.status = 'pago'; } } catch {}
+    }
+  }
+  const vencido = x.status !== 'pago' && (!x.copia || (x.expira && x.expira < agoraISO()));
+  return { id: r.id, tipo: 'quadra', data: r.data, inicio: r.inicio, fim: r.fim, quadras: r.quadras, quadrasNum: r.quadras_num, valor: x.valor, valorPix: x.valor,
+    parte: { i, nome: x.nome, pessoas: x.pessoas }, copia: x.status === 'pago' ? undefined : x.copia, qr: x.status === 'pago' ? undefined : x.qr,
+    expiraEm: x.expira || null, status: x.status === 'pago' ? 'confirmada' : r.status === 'cancelada' ? 'cancelada' : vencido ? 'expirada' : 'pendente' };
+}
+// no dia seguinte ao jogo, avisa quem ainda não pagou (uma vez por dia, a partir das 9h)
+async function lembrarPartes() {
+  const a = L.agoraLocal();
+  if (a.min < 9 * 60) return;
+  const rs = await db.all("SELECT * FROM reservas WHERE partes IS NOT NULL AND status = 'pendente' AND data < $1", [a.data]);
+  for (const r of rs) {
+    const partes = lerPartes(r); if (!partes) continue;
+    const devendo = partes.filter((x) => x.status !== 'pago');
+    if (!devendo.length || partes.some((x) => x.lembrado === a.data)) continue;
+    const novas = await gerarPixPartes(r.id, true);
+    novas.forEach((x) => { if (x.status !== 'pago') x.lembrado = a.data; });
+    if (!novas.some((x) => x.lembrado === a.data)) novas[0].lembrado = a.data;
+    await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(novas), r.id]);
+    avisos.enviar(`⏰ *PIX da quadra ainda não pago*\n${textoGrupo(r, novas)}`).catch(() => {});
+  }
+}
 async function verificarCobrancas() {
   const hoje = L.agoraLocal().data;
   const rs = await db.all("SELECT * FROM reservas WHERE origem = 'admin' AND status = 'pendente' AND cobranca = 'receber' AND mp_payment_id IS NULL AND data >= $1 AND data <= $2", [hoje, L.addDias(hoje, 2)]);
   for (const r of rs) {
     if (Date.now() < inicioDe(r) - 24 * 3600e3) continue;
     if (!(Number(r.valor) > 0)) continue;
+    if (lerPartes(r)) {
+      const partes = await gerarPixPartes(r.id);
+      avisos.enviar(`💳 *PIX da quadra prontos* (cobrança 24h antes) · mande no grupo:\n${textoGrupo(r, partes)}`).catch(() => {});
+      continue;
+    }
     try { await gerarPixPainel(r, Number(r.valor)); } catch (e) { console.error('[cobrança pix]', e.message); continue; }
     avisos.enviar(avisos.textoCobranca(r, Number(r.valor), `${BASE_PUB}/pagar/${r.id}`)).catch(() => {});
     console.log(`[cobrança] ${r.id}: PIX de ${r.valor} gerado`);
   }
+  await lembrarPartes();
 }
 async function criarReservaAdmin(b, eu) {
   const c = await cfg();
@@ -681,6 +765,14 @@ async function criarReservaAdmin(b, eu) {
     r.valor = L.round2(porPessoa * pagantes);
     r.obs = [`${N} jogador${N > 1 ? 'es' : ''} · ${reais(porPessoa)} por pessoa (total ${reais(total)})${donos.length ? ` · não pagam: ${donos.join(', ')}` : ''}`, r.obs].filter(Boolean).join(' | ');
     if (r.valor <= 0) pagamento = 'sem';
+    // PIX separado por pagador (casal junto num PIX só, os outros cada um o seu)
+    const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 60), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)) })).filter((x) => x.nome);
+    if (ps.length && ['total', 'receber'].includes(pagamento)) {
+      const soma = ps.reduce((t, x) => t + x.pessoas, 0);
+      if (soma !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
+      r.partes = ps.map((x) => ({ nome: x.nome, pessoas: x.pessoas, valor: L.round2(porPessoa * x.pessoas), status: 'pendente' }));
+      r.valor = L.round2(r.partes.reduce((t, x) => t + x.valor, 0));
+    }
   }
   r.status = ['sinal', 'total', 'receber'].includes(pagamento) ? 'pendente' : 'confirmada';
   r.cobranca = pagamento;
@@ -703,6 +795,13 @@ async function criarReservaAdmin(b, eu) {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17,$18)`,
     [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, pagamento === 'pago' ? r.valor : 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu), pagamento],
   );
+  if (r.partes) {
+    await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(r.partes), r.id]);
+    if (pagamento === 'total') r.partes = await gerarPixPartes(r.id);
+    r.links = pagamento === 'total' ? r.partes.map((x, i) => ({ nome: x.nome, pessoas: x.pessoas, valor: x.valor, link: `${BASE_PUB}/parte/${r.id}/${i}` })) : null;
+    r.mensagemGrupo = pagamento === 'total' ? textoGrupo(r, r.partes) : null;
+    return r;
+  }
   if (pagamento === 'sinal' || pagamento === 'total') {
     const valorPix = pagamento === 'sinal' ? L.round2(r.valor * (c.sinalEventoPct || 20) / 100) : r.valor;
     const pix = await gerarPixPainel(r, valorPix);
@@ -755,7 +854,7 @@ async function rotear(req, res) {
   // acervo de fotos/vídeos e campanhas (ex.: /midia/fotos/quadra1.jpg, /promo/arenakanoa_fimdeano_01.jpg)
   if ((M === 'GET' || M === 'HEAD') && /^\/(midia|promo|img)(\/[\w-]+){0,2}\/[\w.-]+\.(jpg|png|mp4|json)$/.test(p)) return estatico(res, p.slice(1), req);
   if (M === 'GET' && p === '/saude') return send(res, 200, { ok: true });
-  if (M === 'GET' && /^\/(pagar|saldo)\/[\w-]{36}$/.test(p)) return estatico(res, 'index.html');
+  if (M === 'GET' && (/^\/(pagar|saldo)\/[\w-]{36}$/.test(p) || /^\/parte\/[\w-]{36}\/\d{1,2}$/.test(p))) return estatico(res, 'index.html');
 
   // API pública
   if (M === 'GET' && p === '/api/config') {
@@ -803,6 +902,10 @@ async function rotear(req, res) {
       })),
     });
   }
+  { const mp2 = /^\/api\/parte\/([\w-]{36})\/(\d{1,2})$/.exec(p);
+    if (M === 'GET' && mp2) { const o = await publicaParte(mp2[1], Number(mp2[2])); return o ? send(res, 200, o) : erro(res, 404, 'Link não encontrado.'); }
+    const mt2 = /^\/api\/teste\/pagar-parte\/([\w-]{36})\/(\d{1,2})$/.exec(p);
+    if (M === 'POST' && mt2 && mp.modoTeste()) { await aplicarParte(mt2[1], Number(mt2[2])); return send(res, 200, { ok: true }); } }
   { const ms = /^\/api\/saldo\/([\w-]{36})$/.exec(p);
     if (M === 'GET' && ms) { const o = await publicaSaldo(ms[1]); return o ? send(res, 200, o) : erro(res, 404, 'Link não encontrado.'); }
     const mt = /^\/api\/teste\/pagar-saldo\/([\w-]{36})$/.exec(p);
@@ -867,7 +970,14 @@ async function rotear(req, res) {
     if (!mp.assinaturaValida(req.headers, String(id))) return erro(res, 401, 'assinatura inválida');
     try {
       const pg = await mp.consultar(String(id));
-      if (pg && pg.ref && String(pg.ref).startsWith('saldo-')) {
+      const mpar = pg && pg.ref && /^parte-([\w-]{36})-(\d{1,2})-\d+$/.exec(String(pg.ref));
+      if (mpar) {
+        if (pg.status === 'approved') {
+          const r = await db.get('SELECT partes FROM reservas WHERE id = $1', [mpar[1]]);
+          const x = r && (lerPartes(r) || [])[Number(mpar[2])];
+          if (x && x.pixId === pg.id) await aplicarParte(mpar[1], Number(mpar[2]), pg.pagoEm);
+        }
+      } else if (pg && pg.ref && String(pg.ref).startsWith('saldo-')) {
         if (pg.status === 'approved') await aplicarSaldo(String(pg.ref).slice(6), pg.pagoEm);
         else if (ESTORNO.includes(pg.status)) await aplicarEstornoSaldo(String(pg.ref).slice(6), pg);
       } else if (pg && pg.ref) {
@@ -1011,6 +1121,7 @@ async function rotear(req, res) {
       const b = await lerJSON(req);
       const r = await db.get('SELECT * FROM reservas WHERE id = $1', [m[1]]);
       if (!r) return erro(res, 404, 'Reserva não encontrada.');
+      if (b.acao === 'parte_pago') { await aplicarParte(r.id, Number(b.parte), agoraISO(), eu); return send(res, 200, { ok: true }); }
       if (b.acao === 'cancelar') { await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [r.id]); await registrar(r.id, eu, 'cancelou'); }
       else if (b.acao === 'confirmar') {
         await db.run("UPDATE reservas SET status = 'confirmada', pago_em = COALESCE(pago_em, $1) WHERE id = $2", [agoraISO(), r.id]);
@@ -1127,7 +1238,7 @@ async function main() {
       if (!res.headersSent) { if (e.codigo) send(res, status, { erro: e.message, codigo: e.codigo }); else erro(res, status, e.status ? e.message : 'Erro interno. Tente novamente.'); }
     }
   }).listen(PORT, () => console.log(`Arena Kanoa reservas na porta ${PORT}`));
-  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message)).then(() => exclusivo(verificarSaldos)).catch((e) => console.error('[saldo]', e.message)).then(() => exclusivo(verificarCobrancas)).catch((e) => console.error('[cobrança]', e.message)).then(() => verificarEstornos()).catch((e) => console.error('[saldo]', e.message));
+  const rodarRenov = () => exclusivo(verificarRenovacoes).catch((e) => console.error('[renovação]', e.message)).then(() => exclusivo(verificarSaldos)).catch((e) => console.error('[saldo]', e.message)).then(() => verificarCobrancas()).catch((e) => console.error('[cobrança]', e.message)).then(() => verificarEstornos()).catch((e) => console.error('[saldo]', e.message));
   setTimeout(rodarRenov, 20e3); setInterval(rodarRenov, 10 * 60e3);
 }
 

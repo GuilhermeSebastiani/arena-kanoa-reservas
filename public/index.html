@@ -605,6 +605,8 @@ async function iniciar() {
   if (qData) { st.ano = Number(qData.slice(0, 4)); st.mes = Number(qData.slice(5, 7)); }
   const mSal = location.pathname.match(/^\/saldo\/([\w-]{36})$/);
   if (mSal) { try { const r = await api(`/api/saldo/${mSal[1]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
+  const mPar = location.pathname.match(/^\/parte\/([\w-]{36})\/(\d{1,2})$/);
+  if (mPar) { try { const r = await api(`/api/parte/${mPar[1]}/${mPar[2]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
   const mPag = location.pathname.match(/^\/pagar\/([\w-]{36})$/);
   if (mPag) { try { const r = await api(`/api/reservas/${mPag[1]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
   const pend = guarda.get();
@@ -1197,6 +1199,7 @@ function resumoReserva(r) {
   }
   const quando = r.tipo === 'evento' && r.fixo && r.fixo.datas.length > 1 ? `<div><b>${r.fixo.datas.map((x) => fmtData(x.data)).join('<br>')}</b></div>` : `<div><b>${fmtData(r.data)}</b></div>`;
   const oque = r.tipo === 'quadra' ? `<div>${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : `${r.quadras} quadra${r.quadras>1?'s':''}`} · ${r.inicio} às ${r.fim}</div>` : `<div>Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'}</div>`;
+  if (r.parte) return quando + oque + `<div>${escH(r.parte.nome)}${r.parte.pessoas > 1 ? ` (${r.parte.pessoas} pessoas)` : ''}: <b>${brl(r.valorPix)}</b></div>`;
   if (r.saldo) return quando + oque + `<div>Restante do evento: <b>${brl(r.valorPix)}</b> (total ${brl(r.valor)})</div>`;
   const val = r.valorPix < r.valor ? `<div>Sinal: <b>${brl(r.valorPix)}</b> · restante ${brl(r.valor - r.valorPix)} no dia</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : `<div>Valor: <b>${brl(r.valor)}</b></div>`;
   return quando + oque + val;
@@ -1234,7 +1237,7 @@ function mostrarPix(r) {
 async function verificar() {
   if (!st.reserva) return;
   try {
-    const r = await api(st.reserva.saldo ? `/api/saldo/${st.reserva.id}` : `/api/reservas/${st.reserva.id}`);
+    const r = await api(st.reserva.parte ? `/api/parte/${st.reserva.id}/${st.reserva.parte.i}` : st.reserva.saldo ? `/api/saldo/${st.reserva.id}` : `/api/reservas/${st.reserva.id}`);
     if (r.status === 'confirmada') mostrarOk(r);
     else if (r.status === 'expirada' || r.status === 'cancelada') mostrarExpirou();
     else if (r.status === 'conflito') { $('#status-txt').textContent = 'Pagamento recebido. Vamos entrar em contato sobre o horário.'; clearInterval(poll); }
@@ -1246,7 +1249,7 @@ $('#btn-copiar').onclick = async () => {
   setTimeout(() => $('#btn-copiar').textContent = 'Copiar código PIX', 2500);
 };
 $('#btn-simular').onclick = async () => {
-  try { await api(st.reserva.saldo ? `/api/teste/pagar-saldo/${st.reserva.id}` : `/api/teste/pagar/${st.reserva.id}`, { method: 'POST' }); verificar(); } catch (e) { alert(e.message); }
+  try { await api(st.reserva.parte ? `/api/teste/pagar-parte/${st.reserva.id}/${st.reserva.parte.i}` : st.reserva.saldo ? `/api/teste/pagar-saldo/${st.reserva.id}` : `/api/teste/pagar/${st.reserva.id}`, { method: 'POST' }); verificar(); } catch (e) { alert(e.message); }
 };
 // WhatsApp dos donos (tela do PIX e reserva confirmada)
 const DONOS = [['Juliana', '67998158150'], ['Jussara', '67996535463'], ['Tiago', '67998471313'], ['Guilherme', '67999711303']];
@@ -1254,7 +1257,7 @@ const ICONE_ZAP = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="tru
 function nomeDaReserva(r) {
   let n = '';
   try { const g = JSON.parse(localStorage.getItem('ak-nome') || 'null'); if (g && g.id === r.id) n = g.nome; } catch {}
-  return n || r.resp || ($('#nome') && $('#nome').value.trim()) || '';
+  return n || (r.parte && r.parte.nome) || r.resp || ($('#nome') && $('#nome').value.trim()) || '';
 }
 function contatos(r, pago) {
   const [y, m, d] = (r.data || '').split('-');
@@ -1272,7 +1275,7 @@ function mostrarOk(r) {
   clearInterval(poll); clearInterval(tick); guarda.set(null);
   ['#passo-escolha', '#passo-pix', '#passo-expirou'].forEach((s) => $(s).hidden = true);
   $('#passo-ok').hidden = false; atualizaBarra();
-  $('#passo-ok h3').textContent = r.saldo ? 'Restante pago! Evento quitado' : 'Reserva confirmada!';
+  $('#passo-ok h3').textContent = r.parte ? 'PIX recebido! Bom jogo 🎾' : r.saldo ? 'Restante pago! Evento quitado' : 'Reserva confirmada!';
   $('#resumo-ok').innerHTML = resumoReserva(r);
   $('#contatos-ok').innerHTML = contatos(r, true);
   window.scrollTo({ top: 0 });

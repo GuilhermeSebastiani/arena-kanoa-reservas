@@ -104,10 +104,12 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .seg2{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .seg2 button{flex:1;min-width:120px;border:2px solid #E5D8BF;background:#fff;border-radius:12px;padding:10px;font-weight:800;cursor:pointer}
 .seg2 button[aria-pressed="true"]{border-color:#F46A18;background:#FDE7D8;color:#9A4A10}
-.ngrade{display:grid;grid-template-columns:52px 1fr 1fr;gap:4px;max-height:430px;overflow:auto;border:1px solid #E5D8BF;border-radius:12px;padding:8px;background:#fff}
-.ngrade .h{font-size:12px;font-weight:800;color:#7a6f60;display:flex;align-items:center}
-.ngrade .cab{font-weight:900;text-align:center;font-size:13px;position:sticky;top:-8px;background:#fff;padding:4px 0}
-.ngrade button{border:1px solid #E5D8BF;background:#F4FAF2;border-radius:8px;height:30px;font-size:12px;font-weight:800;cursor:pointer;color:#2b2116}
+.ngrade{display:grid;grid-template-columns:44px 1fr 1fr 14px 1fr 1fr;gap:4px;border:1px solid #E5D8BF;border-radius:16px;padding:10px;background:#fff;max-width:640px}
+.ngrade .h{font-size:13px;font-weight:900;color:#5b4f40;display:flex;align-items:center;justify-content:flex-end;padding-right:4px}
+.ngrade .cab{font-weight:900;text-align:center;font-size:14px;letter-spacing:.02em}
+.ngrade .sub{text-align:center;font-size:11px;color:#7a6f60;font-weight:700}
+.ngrade button{border:1px solid #E5D8BF;background:#F7F3EA;border-radius:10px;height:34px;font-size:12px;font-weight:800;cursor:pointer;color:#2b2116}
+.ngrade button:hover:not(:disabled){border-color:#F46A18}
 .ngrade button.oc{background:#FBE3E1;color:#B3261E;cursor:not-allowed}
 .ngrade button.sel{background:#F46A18;color:#fff;border-color:#F46A18}
 .ngrade button.ini{background:#F9A66C;color:#fff}
@@ -116,6 +118,14 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .chips-donos button[aria-pressed="true"]{border-color:#1E8A5F;background:#E3F4EC;color:#14613F}
 .conta{margin-top:8px;font-size:14px;background:#FBF6EC;border-radius:12px;padding:10px 12px}
 .conta:empty{display:none}
+.pagadores .pg{display:grid;grid-template-columns:1fr 130px 36px;gap:8px;margin-top:6px;align-items:center}
+.pagadores .pg button{border:0;background:#FBE3E1;color:#B3261E;border-radius:10px;height:38px;font-weight:900;cursor:pointer}
+.pagadores .mais{margin-top:8px;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:8px 12px;font-weight:800;cursor:pointer}
+.pagadores .sit{margin-top:6px;font-size:13px}
+.partes-lista{margin:6px 0 0;padding:0;list-style:none;font-size:13px}
+.partes-lista li{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.partes-lista .ok{color:#14613F;font-weight:800}.partes-lista .pend{color:#B3261E;font-weight:800}
+.partes-lista button{border:1px solid #E5D8BF;background:#fff;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:800;cursor:pointer}
 .linkpix{margin-top:12px;background:#E3F4EC;border-radius:12px;padding:12px;font-size:14px;word-break:break-all}
 .linkpix .bts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .linkpix a,.linkpix button{display:inline-block;border:0;border-radius:99px;padding:8px 14px;font-weight:800;background:#1E8A5F;color:#fff;text-decoration:none;cursor:pointer}
@@ -199,6 +209,12 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
             <div><label>Observação</label><input id="n-obs2"></div>
           </div>
           <div class="conta" id="n-conta"></div>
+          <div class="pagadores" id="n-pagadores">
+            <label style="margin-top:10px">PIX separado por pagador <small class="vazio">opcional · casal junto num PIX só, os outros cada um o seu. Vazio = um PIX só.</small></label>
+            <div id="n-pg-lista"></div>
+            <button type="button" class="mais" id="n-pg-mais">+ Adicionar pagador</button>
+            <div class="sit" id="n-pg-sit"></div>
+          </div>
         </div>
         <label id="n-fixo-box" style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="n-fixo" style="width:auto"> Horário fixo: repete toda semana nesse dia e horário</label>
         <button class="btn">Salvar reserva</button>
@@ -373,6 +389,7 @@ async function abrir() {
 async function carregarAgenda() {
   const de = hojeStr(), ate = addDias(de, 60);
   const j = await api(`/admin/api/reservas?de=${de}&ate=${ate}`);
+  window.__lista = j.reservas;
   $('#aviso-teste').hidden = !j.modoTeste;
   const ativas = j.reservas.filter((r) => ['confirmada','pendente','conflito'].includes(r.status));
   const semana = addDias(de, 7);
@@ -399,14 +416,25 @@ function historicoHtml(r) {
   if (!r.historico) return '';
   return `<ul class="hist">${String(r.historico).split('\n').map((l) => { const [qd, quem, acao] = l.split('|'); const [d, h] = qd.split(' '); const [, m, dd] = d.split('-'); return `<li>${dd}/${m} ${h || ''} · <b>${esc(quem)}</b> ${esc(acao)}</li>`; }).join('')}</ul>`;
 }
+function partesHtml(r) {
+  let ps = null; try { ps = JSON.parse(r.partes || 'null'); } catch {}
+  if (!Array.isArray(ps) || !ps.length) return '';
+  const gerado = ps.some((x) => x.pixId);
+  return `<ul class="partes-lista">${ps.map((x, i) => `<li><span class="${x.status === 'pago' ? 'ok' : 'pend'}">${x.status === 'pago' ? '✅' : '⏳'} ${esc(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status !== 'pago' ? `${gerado ? `<button data-cp-parte="${r.id}/${i}">Copiar link</button>` : ''}<button data-parte-pago="${r.id}" data-i="${i}" data-nome="${esc(x.nome)}">Marcar pago</button>` : ''}</li>`).join('')}</ul>${gerado && ps.some((x) => x.status !== 'pago') ? `<button class="b" data-grupo="${r.id}" style="margin-top:6px">Copiar mensagem para o grupo</button>` : ''}`;
+}
+function msgGrupo(r) {
+  const ps = JSON.parse(r.partes);
+  const onde = `${r.quadras_num ? nomeQ(r.quadras_num) : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
+  return [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):', ...ps.map((x, i) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${i}`}`)].join('\n');
+}
 function itemReserva(r) {
   const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}` : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`) + (r.tipo === 'quadra' ? ({ volei: ' · 🏐 Vôlei', futevolei: ' · ⚽ Futevôlei' }[r.esporte] || ' · 🎾 Beach') : '');
   const hora = r.inicio ? `${r.inicio}–${r.fim}` : 'dia todo';
   const inativo = ['cancelada','expirada'].includes(r.status);
-  const pago = r.status === 'pendente' ? (r.mp_payment_id && r.valor_pix < r.valor ? ` · PIX de ${brl(r.valor_pix)} enviado` : '') : r.valor_pix && r.valor_pix < r.valor ? ` · pago ${brl(r.valor_pix)} · falta ${brl(r.valor - r.valor_pix)}` : r.valor_pix && r.valor_pix >= r.valor && r.tipo === 'evento' ? ' · quitado' : '';
+  const pago = r.status === 'pendente' ? (r.mp_payment_id === 'partes' ? (r.valor_pix > 0 ? ` · recebido ${brl(r.valor_pix)}` : '') : r.mp_payment_id && r.valor_pix < r.valor ? ` · PIX de ${brl(r.valor_pix)} enviado` : '') : r.valor_pix && r.valor_pix < r.valor ? ` · pago ${brl(r.valor_pix)} · falta ${brl(r.valor - r.valor_pix)}` : r.valor_pix && r.valor_pix >= r.valor && r.tipo === 'evento' ? ' · quitado' : '';
   const acoes = [];
   if (['pendente','expirada'].includes(r.status)) acoes.push(`<button class="b pri" data-acao="confirmar" data-id="${r.id}">Marcar pago</button>`);
-  if (r.status === 'pendente' && r.mp_payment_id && r.origem === 'admin') acoes.push(`<button class="b" data-link="${r.id}">Copiar link do PIX</button>`);
+  if (r.status === 'pendente' && r.mp_payment_id && r.mp_payment_id !== 'partes' && r.origem === 'admin') acoes.push(`<button class="b" data-link="${r.id}">Copiar link do PIX</button>`);
   if (r.status === 'pendente' && $('#aviso-teste').hidden === false && (r.origem === 'site' || r.mp_payment_id)) acoes.push(`<button class="b" data-acao="simular_pago" data-id="${r.id}">Simular PIX</button>`);
   if (!['cancelada'].includes(r.status) && r.tipo !== 'bloqueio') acoes.push(`<button class="b" data-editar-valor="${r.id}" data-valor="${r.valor}">Editar valor</button>`);
   if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">Cancelar</button>`);
@@ -414,7 +442,7 @@ function itemReserva(r) {
     <div class="hora">${hora}</div>
     <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
       <div><b>${esc(r.resp) || '—'}</b> ${r.telefone ? `· <a href="tel:${esc(r.telefone)}">${esc(r.telefone)}</a>` : ''}</div>
-      <small>${brl(r.valor)}${pago} · ${r.origem === 'site' ? 'pelo site' : r.por ? `pelo painel · <b class="por">por ${esc(r.por)}</b>` : 'pelo painel'}${r.obs ? ` · ${esc(r.obs)}` : ''}</small>${historicoHtml(r)}</div>
+      <small>${brl(r.valor)}${pago} · ${r.origem === 'site' ? 'pelo site' : r.por ? `pelo painel · <b class="por">por ${esc(r.por)}</b>` : 'pelo painel'}${r.obs ? ` · ${esc(r.obs)}` : ''}</small>${partesHtml(r)}${historicoHtml(r)}</div>
     <div class="acoes">${acoes.join('')}</div></div>`;
 }
 function itemFixo(f) {
@@ -425,6 +453,12 @@ function itemFixo(f) {
     <div class="acoes">${f.cedeAoEvento ? '' : `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-cancelar="${!f.cancelado}">${f.cancelado ? 'Reativar' : 'Cancelar neste dia'}</button>`}</div></div>`;
 }
 function bindAcoes(depois = carregarAgenda) {
+  document.querySelectorAll('[data-cp-parte]').forEach((b) => b.onclick = () => { const l = `${location.origin}/parte/${b.dataset.cpParte}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Copiado!'; }, () => prompt('Link do PIX:', l)); });
+  document.querySelectorAll('[data-grupo]').forEach((b) => b.onclick = () => { const r = (window.__lista || []).find((x) => x.id === b.dataset.grupo); if (r) navigator.clipboard.writeText(msgGrupo(r)).then(() => { b.textContent = 'Mensagem copiada!'; }); });
+  document.querySelectorAll('[data-parte-pago]').forEach((b) => b.onclick = async () => {
+    if (!confirm(`Marcar o PIX de ${b.dataset.nome} como pago?`)) return;
+    try { await api(`/admin/api/reservas/${b.dataset.partePago}`, { method: 'POST', body: JSON.stringify({ acao: 'parte_pago', parte: Number(b.dataset.i) }) }); depois(); } catch (e) { alert(e.message); }
+  });
   document.querySelectorAll('[data-link]').forEach((b) => b.onclick = () => { const l = `${location.origin}/pagar/${b.dataset.link}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Link copiado!'; }, () => prompt('Link do PIX:', l)); });
   document.querySelectorAll('[data-editar-valor]').forEach((b) => b.onclick = async () => {
     const atual = Number(b.dataset.valor).toFixed(2).replace('.', ',');
@@ -476,7 +510,7 @@ function renderCalDia() {
   const box = $('#cal-dia');
   if (!calSel || !calDados || !calSel.startsWith(`${cAno}-${String(cMes).padStart(2,'0')}`)) { box.hidden = true; return; }
   const itens = [
-    ...calDados.reservas.filter((r) => r.data === calSel).map((r) => ({ ord: r.inicio || '00:00', html: itemReserva(r) })),
+    ...((window.__lista = calDados.reservas), calDados.reservas).filter((r) => r.data === calSel).map((r) => ({ ord: r.inicio || '00:00', html: itemReserva(r) })),
     ...calDados.fixos.filter((f) => f.data === calSel).map((f) => ({ ord: f.inicio, html: itemFixo(f) })),
   ].sort((x, y) => x.ord.localeCompare(y.ord));
   box.innerHTML = `<h3>${fmtDia(calSel)}</h3>${itens.length ? itens.map((i) => i.html).join('') : '<p class="vazio">Nada marcado neste dia.</p>'}
@@ -545,14 +579,19 @@ function ajustaForm() {
 function renderGrade() {
   if (!deQuadra() || !nv.dia) { $('#n-grade').innerHTML = ''; return; }
   const g = nv.dia.grade; const p = nv.dia.passo || 30;
-  let h = '<div class="cab"></div><div class="cab">Quadra 1</div><div class="cab">Quadra 2</div>';
-  for (const l of g) {
-    const m = mins(l.hora); h += `<div class="h">${l.hora}</div>`;
-    for (const q of [1, 2]) {
-      const oc = l[`q${q}`]; const dentro = nv.ini !== null && nv.quadras.includes(q) && m >= nv.ini && m < (nv.fim ?? nv.ini + p);
-      const cls = oc ? 'oc' : dentro ? (nv.fim === null ? 'ini' : 'sel') : '';
-      h += `<button type="button" class="${cls}" data-m="${m}" data-q="${q}" ${oc ? 'disabled' : ''}>${oc ? '✕' : dentro && m === nv.ini ? l.hora : ''}</button>`;
-    }
+  const porM = {}; g.forEach((l) => porM[mins(l.hora)] = l);
+  const celula = (m, q) => {
+    const l = porM[m]; if (!l) return '<div></div>';
+    const oc = l[`q${q}`]; const dentro = nv.ini !== null && nv.quadras.includes(q) && m >= nv.ini && m < (nv.fim ?? nv.ini + p);
+    const cls = oc ? 'oc' : dentro ? (nv.fim === null ? 'ini' : 'sel') : '';
+    const txt = oc ? '✕' : dentro && m === nv.ini ? l.hora : dentro && nv.fim !== null && m === nv.fim - p ? `até ${hhmm(nv.fim)}` : '';
+    return `<button type="button" class="${cls}" data-m="${m}" data-q="${q}" ${oc ? 'disabled' : ''}>${txt}</button>`;
+  };
+  let h = '<div></div><div class="cab" style="grid-column:span 2">QUADRA 1</div><div></div><div class="cab" style="grid-column:span 2">QUADRA 2</div>';
+  h += '<div></div><div class="sub">:00</div><div class="sub">:30</div><div></div><div class="sub">:00</div><div class="sub">:30</div>';
+  const horas = [...new Set(g.map((l) => Math.floor(mins(l.hora) / 60)))];
+  for (const H of horas) {
+    h += `<div class="h">${String(H).padStart(2, '0')}h</div>${celula(H * 60, 1)}${celula(H * 60 + 30, 1)}<div></div>${celula(H * 60, 2)}${celula(H * 60 + 30, 2)}`;
   }
   $('#n-grade').innerHTML = h;
   $('#n-grade').querySelectorAll('button[data-m]').forEach((b) => b.onclick = () => toque(Number(b.dataset.m), Number(b.dataset.q)));
@@ -577,12 +616,34 @@ function valorBase() {
 }
 function conta() {
   const el = $('#n-conta'); if (!el) return;
+  $('#n-pagadores').hidden = !['total', 'receber'].includes($('#n-pag').value);
   if ($('#n-quem-box').hidden) { el.innerHTML = ''; return; }
   const total = valorBase(); const N = Number($('#n-jog').value) || 0;
   if (!total) { el.innerHTML = 'Escolha o horário para ver o valor.'; return; }
   if (!N) { el.innerHTML = `Valor: <b>${brl2(total)}</b>. Informe quantas pessoas vão jogar para descontar a parte de quem não paga.`; return; }
   const donos = nv.donos.slice(0, N); const por = Math.round(total / N * 100) / 100; const pag = N - donos.length; const cobra = Math.round(por * pag * 100) / 100;
+  sitPagadores(por, pag);
   el.innerHTML = `${brl2(total)} ÷ ${N} = <b>${brl2(por)}</b> por pessoa${donos.length ? ` · ${donos.join(' e ')} não paga${donos.length > 1 ? 'm' : ''}` : ''}<br>${pag > 0 ? `PIX de <b>${brl2(cobra)}</b> (${pag} pessoa${pag > 1 ? 's' : ''})` : 'Ninguém paga: fica sem cobrança.'}`;
+}
+// pagadores: cada linha vira um PIX (nome + quantas pessoas esse PIX cobre)
+function linhaPg(nome = '', pessoas = 1) {
+  const d = document.createElement('div'); d.className = 'pg';
+  d.innerHTML = `<input placeholder="ex: Jean e Carlene" value="${esc(nome)}"><select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select><button type="button" title="Tirar">✕</button>`;
+  const [inp, sel, bt] = d.children;
+  inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && sel.value === '1' && !inp.dataset.mexeu) sel.value = String(inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length); conta(); };
+  sel.onchange = () => { inp.dataset.mexeu = '1'; conta(); };
+  bt.onclick = () => { d.remove(); conta(); };
+  $('#n-pg-lista').appendChild(d); return d;
+}
+$('#n-pg-mais').onclick = () => { linhaPg().querySelector('input').focus(); conta(); };
+function pagadores() { return [...document.querySelectorAll('#n-pg-lista .pg')].map((d) => ({ nome: d.children[0].value.trim(), pessoas: Number(d.children[1].value) })).filter((x) => x.nome); }
+function sitPagadores(por, pag) {
+  const el = $('#n-pg-sit'); const ps = pagadores();
+  $('#n-pagadores').hidden = !['total', 'receber'].includes($('#n-pag').value);
+  if (!ps.length || !por) { el.innerHTML = ''; return; }
+  const soma = ps.reduce((t, x) => t + x.pessoas, 0);
+  const lista = ps.map((x) => `${esc(x.nome)}: <b>${brl2(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ');
+  el.innerHTML = soma === pag ? `✅ ${lista}` : `<span style="color:#B3261E;font-weight:800">Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pag} pagando.</span><br>${lista}`;
 }
 $('#n-jog').oninput = conta; $('#n-valor').oninput = conta;
 $('#n-tipo').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; ajustaForm(); };
@@ -608,7 +669,7 @@ $('#f-nova').onsubmit = async (e) => {
     espaco: t === 'evento' ? nv.esp : t === 'bloqueio' ? (nv.alvo === 'tudo' ? 'tudo' : null) : null,
     valor: $('#n-valor').value !== '' ? Number($('#n-valor').value) : null, resp: $('#n-resp').value, telefone: $('#n-tel').value,
     pagamento: pag, obs: $('#n-quem-box').hidden ? $('#n-obs').value : $('#n-obs2').value,
-    jogadores: $('#n-quem-box').hidden ? null : (Number($('#n-jog').value) || null), donos: nv.donos };
+    jogadores: $('#n-quem-box').hidden ? null : (Number($('#n-jog').value) || null), donos: nv.donos, partes: !$('#n-quem-box').hidden && !$('#n-pagadores').hidden ? pagadores() : [] };
   if (t === 'bloqueio' && body.espaco === 'tudo') { body.valor = null; }
   if ((pag === 'sinal' || pag === 'total' || pag === 'receber') && !body.resp) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'Informe o responsável (o nome vai no PIX).'; return; }
   if (t === 'quadra' && $('#n-fixo').checked) {
@@ -623,11 +684,19 @@ $('#f-nova').onsubmit = async (e) => {
     const r = await api('/admin/api/reservas', { method: 'POST', body: JSON.stringify(body) });
     $('#n-msg').className = 'msg ok';
     $('#n-msg').textContent = pag === 'receber' ? 'Reserva salva. O PIX sai sozinho 24h antes e o link chega no WhatsApp de vocês.' : 'Reserva salva.';
-    if (r.link) linkPix(r);
+    if (r.links) linksPartes(r); else if (r.link) linkPix(r);
+    if (!r.links && r.partes && pag === 'receber') $('#n-msg').textContent = 'Reserva salva. 24h antes os PIX de cada pagador são gerados e a mensagem pronta para o grupo chega no WhatsApp de vocês.';
     limpaNova(body.data);
   } catch (er) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = er.message; }
 };
+function linksPartes(r) {
+  $('#n-link').innerHTML = `<b>PIX de cada pagador gerados.</b><ul class="partes-lista">${r.links.map((x) => `<li>${esc(x.nome)}: <b>${brl2(x.valor)}</b> <button type="button" data-cp="${x.link}">Copiar link</button></li>`).join('')}</ul><div class="bts"><button type="button" id="n-copiar-grupo">Copiar mensagem para o grupo</button></div>`;
+  $('#n-link').hidden = false;
+  $('#n-link').querySelectorAll('[data-cp]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.cp).then(() => b.textContent = 'Copiado!'));
+  $('#n-copiar-grupo').onclick = () => navigator.clipboard.writeText(r.mensagemGrupo).then(() => $('#n-copiar-grupo').textContent = 'Mensagem copiada! Cole no grupo');
+}
 function limpaNova(data) {
+  $('#n-pg-lista').innerHTML = '';
   ['#n-valor', '#n-resp', '#n-tel', '#n-obs', '#n-obs2', '#n-jog'].forEach((k) => $(k).value = '');
   $('#n-fixo').checked = false; nv.ini = null; nv.fim = null; nv.quadras = []; nv.donos = [];
   document.querySelectorAll('[data-dono]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
