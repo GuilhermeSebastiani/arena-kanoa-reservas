@@ -1208,7 +1208,7 @@ function renderResumo() {
 // ---------- dividir o pagamento ----------
 function dvLinha(nome = '', pessoas = 1, voce = false) {
   const d = document.createElement('div'); d.className = 'dv-pg';
-  d.innerHTML = `${voce ? '<div class="voce" id="dv-voce">Você</div>' : `<input placeholder="ex: Fulano e Ciclano" maxlength="60" value="${escH(nome)}">`}<select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select>${voce ? '<span></span>' : '<button type="button" aria-label="Tirar">✕</button>'}`;
+  d.innerHTML = `${voce ? '<div class="voce" id="dv-voce">Seu nome</div>' : `<input placeholder="ex: Fulano e Ciclano" maxlength="60" value="${escH(nome)}">`}<select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select>${voce ? '<span></span>' : '<button type="button" aria-label="Tirar">✕</button>'}`;
   const inp = voce ? null : d.querySelector('input'); const sel = d.querySelector('select');
   if (inp) inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && !sel.dataset.mexeu) sel.value = String(Math.min(sel.options.length, inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length)); dvConta(); };
   sel.onchange = () => { sel.dataset.mexeu = '1'; dvConta(); };
@@ -1227,11 +1227,11 @@ function opcoesPessoas(sel, max) {
 function dvConta() {
   document.querySelectorAll('#dv-lista select').forEach((x) => opcoesPessoas(x, Number($('#dv-n').value) || 6));
   const el = $('#dv-sit'); if (!dvAtivo()) { el.innerHTML = ''; renderResumo(); return; }
-  if ($('#dv-voce')) $('#dv-voce').textContent = $('#nome').value.trim() ? `Você (${$('#nome').value.trim().split(' ')[0]})` : 'Você';
+  if ($('#dv-voce')) $('#dv-voce').textContent = $('#nome').value.trim() || 'Seu nome';
   const total = preco(st.quadras, st.dur); const N = Number($('#dv-n').value) || 0; const ps = dvPagadores();
   if (N < 2) { el.innerHTML = 'Informe quantas pessoas vão jogar.'; renderResumo(); return; }
   const por = Math.round(total / N * 100) / 100; const soma = ps.reduce((t, x) => t + x.pessoas, 0);
-  const lista = ps.map((x, k) => `${k === 0 ? 'Você' : escH(x.nome || '?')}: <b>${brl(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ');
+  const lista = ps.map((x, k) => `${k === 0 ? escH(x.nome || 'Seu nome') : escH(x.nome || '?')}: <b>${brl(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ');
   el.innerHTML = `${brl(total)} ÷ ${N} = <b>${brl(por)}</b> por pessoa<br>${soma === N ? '✅ ' : `<span style="color:#B3261E;font-weight:800">Os pagadores somam ${soma}, mas são ${N} jogando.</span><br>`}${lista}`;
   renderResumo();
 }
@@ -1249,7 +1249,7 @@ function renderPartes(r, el, vis) {
   const prazo = p.prazo ? new Date(p.prazo).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
   const rest = p.lista.find((x) => x.restante && x.status === 'pendente');
   const pend = p.lista.filter((x) => !x.restante && x.status === 'pendente');
-  let h = `<h4>${vis ? 'Quem já pagou' : 'Pagamento dividido'} · ${brl(p.porPessoa)} por pessoa</h4><ul>${p.lista.filter((x) => !x.restante).map((x) => `<li><span class="${['pago','isento'].includes(x.status) ? 'pago' : x.status === 'transferida' ? 'tr' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'isento' ? '🎾' : x.status === 'transferida' ? '↪' : '⏳'} ${x.i === meu ? 'Você' : escH(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status === 'pendente' && x.i !== meu ? (vis ? `<a class="pg-a" href="/parte/${r.id}/${x.i}">Pagar</a>` : `<button type="button" data-cpl="${x.i}">Copiar link</button>`) : ''}</li>`).join('')}</ul>`;
+  let h = `<h4>${vis ? 'Quem já pagou' : 'Pagamento dividido'} · ${brl(p.porPessoa)} por pessoa</h4><ul>${p.lista.filter((x) => !x.restante).map((x) => `<li><span class="${['pago','isento'].includes(x.status) ? 'pago' : x.status === 'transferida' ? 'tr' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'isento' ? '🎾' : x.status === 'transferida' ? '↪' : '⏳'} ${escH(x.nome)}${x.i === meu ? ' (você)' : ''}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status === 'pendente' && x.i !== meu ? (vis ? `<a class="pg-a" href="/parte/${r.id}/${x.i}">Pagar</a>` : `<button type="button" data-cpl="${x.i}">Copiar link</button>`) : ''}</li>`).join('')}</ul>`;
   if (pend.length && !rest && !vis) h += `<button type="button" class="grupo" id="cp-grupo">Copiar mensagem para o grupo</button>`;
   if (vis && rest) h += `<div class="nota" style="margin-top:8px">O prazo da galera acabou: o que faltava (${brl(rest.valor)}) ficou com quem reservou.</div>`;
   if (!vis) h += `<button type="button" class="meulink" id="meu-link">📲 Mandar o link desta reserva pro meu WhatsApp</button><div class="nota" style="margin-top:6px">Assim você acompanha quem pagou de qualquer celular, mesmo se fechar esta página.</div>`;
