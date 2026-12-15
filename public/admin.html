@@ -115,6 +115,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .ngrade button.ini{background:#F9A66C;color:#fff}
 .chips-donos{display:flex;gap:8px;flex-wrap:wrap}
 .eu-joga{background:#FDF3E7;border:2px solid #F3D9B8;border-radius:14px;padding:10px 12px;margin:4px 0 8px;font-weight:800}.eu-joga .chips-donos{margin-top:8px}
+.fx-cols{display:grid;gap:10px;overflow-x:auto;padding-bottom:4px}
+.fx-col h4{margin:0 0 8px;font:900 13px var(--display);text-transform:uppercase;letter-spacing:.04em;color:#7A6B57;border-bottom:2px solid #EFE6D6;padding-bottom:6px}
+.fxc{background:#FBF7F0;border:1px solid #EFE6D6;border-radius:12px;padding:10px;margin-bottom:8px}.fxc .h{font-weight:900;font-size:14px}.fxc b{display:block;margin-top:2px}.fxc small{display:block;color:#7A6B57;font-size:12px}.fxc .acoes{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.fxc .acoes .b{padding:5px 10px;font-size:12px}
 .relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
 .resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
@@ -263,7 +266,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
       <form id="f-fixo">
         <input type="hidden" id="fx-id">
         <div class="grid2">
-          <div><label>Nome / grupo</label><input id="fx-nome" placeholder="Ex.: Thaila"></div>
+          <div><label>Nome / grupo</label><input id="fx-nome" placeholder="Ex.: Guilherme"></div>
           <div><label>Quadra</label><select id="fx-q"><option value="auto">1 quadra · automática (Quadra 1 se livre)</option><option value="1">Quadra 1</option><option value="2">Quadra 2</option><option value="1,2">As duas quadras</option></select></div>
         </div>
         <label>Dia(s) da semana</label>
@@ -957,9 +960,15 @@ let fixosAtuais = [];
 async function carregarFixos() {
   const c = await api('/admin/api/config');
   fixosAtuais = c.fixos || [];
-  $('#fx-lista').innerHTML = fixosAtuais.length ? fixosAtuais.map((f) => `<div class="item"><div class="hora">${f.inicio}–${f.fim}</div>
-    <div class="info"><b>${esc(f.nome)}</b> · ${f.quadras >= 2 ? 'as duas quadras' : f.quadra ? `Quadra ${f.quadra}` : '1 quadra (automática)'}<small>${f.dias.map((d) => DIAS[d]).join(', ')}</small></div>
-    <div class="acoes"><button class="b" data-fx-ed="${f.id}">Editar</button><button class="b dan" data-fx-rm="${f.id}">Remover</button></div></div>`).join('') : '<p class="vazio">Nenhum fixo.</p>';
+  // uma coluna por dia: Segunda > Terça > Quarta > Quinta > Sexta (sábado e domingo só aparecem se tiver fixo)
+  const ordem = [1, 2, 3, 4, 5, 6, 0].filter((d) => d >= 1 && d <= 5 || fixosAtuais.some((f) => f.dias.includes(d)));
+  const NOME_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const cartao = (f) => `<div class="fxc"><div class="h">${f.inicio}–${f.fim}</div><b>${esc(f.nome)}</b><small>${f.quadras >= 2 ? 'as duas quadras' : f.quadra ? `Quadra ${f.quadra}` : '1 quadra (automática)'}</small>
+    <div class="acoes"><button class="b" data-fx-ed="${f.id}">Editar</button><button class="b dan" data-fx-rm="${f.id}">Remover</button></div></div>`;
+  $('#fx-lista').innerHTML = fixosAtuais.length ? `<div class="fx-cols" style="grid-template-columns:repeat(${ordem.length},minmax(150px,1fr))">${ordem.map((d) => {
+    const fs = fixosAtuais.filter((f) => f.dias.includes(d)).sort((a, b) => a.inicio.localeCompare(b.inicio));
+    return `<div class="fx-col"><h4>${NOME_DIA[d]}</h4>${fs.length ? fs.map(cartao).join('') : '<p class="vazio">—</p>'}</div>`;
+  }).join('')}</div>` : '<p class="vazio">Nenhum fixo.</p>';
   document.querySelectorAll('[data-fx-rm]').forEach((b) => b.onclick = async () => {
     if (!confirm('Remover este fixo de todas as semanas?')) return;
     await api(`/admin/api/fixos/${b.dataset.fxRm}`, { method: 'DELETE' }); carregarFixos();
