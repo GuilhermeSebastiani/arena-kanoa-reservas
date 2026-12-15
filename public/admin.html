@@ -117,7 +117,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .eu-joga{background:#FDF3E7;border:2px solid #F3D9B8;border-radius:14px;padding:10px 12px;margin:4px 0 8px;font-weight:800}.eu-joga .chips-donos{margin-top:8px}
 .fx-cols{display:grid;gap:10px;overflow-x:auto;padding-bottom:4px}
 .fx-col h4{margin:0 0 8px;font:900 13px var(--display);text-transform:uppercase;letter-spacing:.04em;color:#7A6B57;border-bottom:2px solid #EFE6D6;padding-bottom:6px}
-.fxc{background:#FBF7F0;border:1px solid #EFE6D6;border-radius:12px;padding:10px;margin-bottom:8px}.fxc .h{font-weight:900;font-size:14px}.fxc b{display:block;margin-top:2px}.fxc small{display:block;color:#7A6B57;font-size:12px}.fxc .acoes{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.fxc .acoes .b{padding:5px 10px;font-size:12px}
+.fx-q{display:grid;grid-template-columns:1fr 1fr;gap:6px}.fx-q>span{font-size:11px;font-weight:800;color:#B08B5B;text-transform:uppercase;text-align:center;margin-bottom:6px}
+.fxc.duas{border-color:#F3D9B8;background:#FDF3E7}
+.fxc{background:#FBF7F0;border:1px solid #EFE6D6;border-radius:12px;padding:10px;margin-bottom:8px}.fxc .h{font-weight:900;font-size:14px}.fxc b{display:block;margin-top:2px}.fxc small{display:block;color:#7A6B57;font-size:12px}.fxc .acoes{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.fxc .acoes .b{padding:4px 8px;font-size:12px}.fxc{padding:8px}.fxc .h{font-size:13px}.fxc b{font-size:13px;word-break:break-word}
 .relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
 .resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
@@ -960,14 +962,28 @@ let fixosAtuais = [];
 async function carregarFixos() {
   const c = await api('/admin/api/config');
   fixosAtuais = c.fixos || [];
-  // uma coluna por dia: Segunda > Terça > Quarta > Quinta > Sexta (sábado e domingo só aparecem se tiver fixo)
+  // uma coluna por dia (Segunda > Sexta) e, dentro dela, Quadra 1 | Quadra 2.
+  // Fixo com quadra automática: usa a quadra em que ele cai na próxima semana.
   const ordem = [1, 2, 3, 4, 5, 6, 0].filter((d) => d >= 1 && d <= 5 || fixosAtuais.some((f) => f.dias.includes(d)));
   const NOME_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-  const cartao = (f) => `<div class="fxc"><div class="h">${f.inicio}–${f.fim}</div><b>${esc(f.nome)}</b><small>${f.quadras >= 2 ? 'as duas quadras' : f.quadra ? `Quadra ${f.quadra}` : '1 quadra (automática)'}</small>
-    <div class="acoes"><button class="b" data-fx-ed="${f.id}">Editar</button><button class="b dan" data-fx-rm="${f.id}">Remover</button></div></div>`;
-  $('#fx-lista').innerHTML = fixosAtuais.length ? `<div class="fx-cols" style="grid-template-columns:repeat(${ordem.length},minmax(150px,1fr))">${ordem.map((d) => {
-    const fs = fixosAtuais.filter((f) => f.dias.includes(d)).sort((a, b) => a.inicio.localeCompare(b.inicio));
-    return `<div class="fx-col"><h4>${NOME_DIA[d]}</h4>${fs.length ? fs.map(cartao).join('') : '<p class="vazio">—</p>'}</div>`;
+  const qDe = {};
+  try { const j = await api(`/admin/api/reservas?de=${hojeStr()}&ate=${addDias(hojeStr(), 7)}`); for (const x of j.fixos) { const k = `${x.fixoId}|${new Date(`${x.data}T12:00:00`).getDay()}`; if (!qDe[k] && x.quadrasNum) qDe[k] = x.quadrasNum; } } catch {}
+  const quadrasDe = (f, d) => f.quadras >= 2 ? [1, 2] : f.quadra ? [Number(f.quadra)] : String(qDe[`${f.id}|${d}`] || '1').split(',').map(Number);
+  const cartao = (f, d, qs) => `<div class="fxc${qs.length > 1 ? ' duas' : ''}"><div class="h">${f.inicio}–${f.fim}</div><b>${esc(f.nome)}</b><small>${qs.length > 1 ? 'as duas quadras' : f.quadra ? 'quadra fixa' : 'automática'}</small>
+    <div class="acoes"><button class="b" data-fx-ed="${f.id}" title="Editar">✏️</button><button class="b dan" data-fx-rm="${f.id}" title="Remover">🗑️</button></div></div>`;
+  $('#fx-lista').innerHTML = fixosAtuais.length ? `<div class="fx-cols" style="grid-template-columns:repeat(${ordem.length},minmax(160px,1fr))">${ordem.map((d) => {
+    // fixo automático: se a quadra dele bate em horário com outro já posto, vai para a outra quadra
+    const pos = [];
+    const bate = (q, f) => pos.some((x) => x.qs.includes(q) && x.f.inicio < f.fim && f.inicio < x.f.fim);
+    for (const f of fixosAtuais.filter((f) => f.dias.includes(d)).sort((a, b) => (b.quadras >= 2 || b.quadra ? 1 : 0) - (a.quadras >= 2 || a.quadra ? 1 : 0) || a.inicio.localeCompare(b.inicio))) {
+      let qs = quadrasDe(f, d);
+      if (qs.length === 1 && !f.quadra && bate(qs[0], f)) { const o = qs[0] === 1 ? 2 : 1; if (!bate(o, f)) qs = [o]; }
+      pos.push({ f, qs });
+    }
+    const fs = pos.sort((a, b) => a.f.inicio.localeCompare(b.f.inicio));
+    const duas = fs.filter((x) => x.qs.length > 1).map((x) => cartao(x.f, d, x.qs)).join('');
+    const col = (q) => fs.filter((x) => x.qs.length === 1 && x.qs[0] === q).map((x) => cartao(x.f, d, x.qs)).join('') || (duas ? '' : '<p class="vazio" style="text-align:center">—</p>');
+    return `<div class="fx-col"><h4>${NOME_DIA[d]}</h4><div class="fx-q"><span>Quadra 1</span><span>Quadra 2</span></div>${duas}<div class="fx-q"><div>${col(1)}</div><div>${col(2)}</div></div></div>`;
   }).join('')}</div>` : '<p class="vazio">Nenhum fixo.</p>';
   document.querySelectorAll('[data-fx-rm]').forEach((b) => b.onclick = async () => {
     if (!confirm('Remover este fixo de todas as semanas?')) return;
