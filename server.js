@@ -975,14 +975,19 @@ async function estornosTodos() {
 // ---------- relatórios do mês (aba Relatórios do painel) ----------
 const titulo = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/(^|\s)\S/g, (x) => x.toUpperCase());
 const separaNomes = (n) => String(n || '').split(/\s*,\s*|\s+e\s+/i).map((x) => x.trim()).filter((x) => x.length > 1);
+// os relatórios começam a contar daqui (antes disso foram testes / conta antiga)
+const RELATORIO_DESDE = '2026-12-15';
 async function relatorioMes(c, mes, csv, soTotais) {
-  const de = `${mes}-01`, ate = `${mes}-31`;
-  const rs = await reservasEntre(de, ate);
+  const inicioRel = c.relatorioDesde || RELATORIO_DESDE;
+  const de0 = `${mes}-01`, ate = `${mes}-31`;
+  const de = de0 < inicioRel ? inicioRel : de0;
+  const rs = de > ate ? [] : await reservasEntre(de, ate);
   const [y, m] = mes.split('-').map(Number);
   const desde = new Date(Date.UTC(y, m - 1, 1, 4)).toISOString(), ateISO = new Date(Date.UTC(y, m, 1, 4)).toISOString();
-  const pagos = await db.all("SELECT * FROM reservas WHERE pago_em IS NOT NULL AND pago_em >= $1 AND pago_em < $2 AND valor_pix > 0", [desde, ateISO]);
+  const desdeRel = new Date(Date.parse(`${inicioRel}T00:00:00-04:00`)).toISOString();
+  const pagos = await db.all("SELECT * FROM reservas WHERE pago_em IS NOT NULL AND pago_em >= $1 AND pago_em < $2 AND pago_em >= $3 AND valor_pix > 0", [desde, ateISO, desdeRel]);
   // devoluções: as de pagamentos deste mês saem do recebido; a lista do mês é pela data da devolução
-  const est = await estornosTodos();
+  const est = (await estornosTodos()).filter((e) => e.data >= inicioRel);
   const idsPagos = new Set(pagos.map((r) => r.grupo || r.id));
   const devDosPagos = (filtro) => L.round2(est.filter((e) => idsPagos.has(e.grupo) && (!filtro || filtro(e))).reduce((t, e) => t + e.valor, 0));
   const estMes = est.filter((e) => e.data.startsWith(mes)).sort((a, b) => a.data.localeCompare(b.data));
@@ -1014,16 +1019,16 @@ async function relatorioMes(c, mes, csv, soTotais) {
     }
   }
   // fixos do painel (toda semana) que aconteceram no mês
-  const fixos = (await fixosNoPeriodo(c, de, ate, rs)).filter((f) => f.data.startsWith(mes) && !f.cancelado && !f.cedeAoEvento);
+  const fixos = de > ate ? [] : (await fixosNoPeriodo(c, de, ate, rs)).filter((f) => f.data.startsWith(mes) && !f.cancelado && !f.cedeAoEvento);
   const grupos = {};
   for (const f of fixos) { const h = (L.toMin(f.fim) - L.toMin(f.inicio)) / 60; const nq = String(f.quadrasNum || '1').split(',').length; horasQuadra += h * nq; porDia[L.diaSemana(f.data)]++; const hi = f.inicio.slice(0, 2) + 'h'; porHora[hi] = (porHora[hi] || 0) + 1; const k = titulo(f.nome); (grupos[k] ||= { nome: k, vezes: 0, horas: 0 }); grupos[k].vezes++; grupos[k].horas += h * nq; }
   // horas de quadra disponíveis no mês (2 quadras, do abre ao fecha, todos os dias)
-  const dias = new Date(Date.UTC(y, m, 0)).getUTCDate(); const horasDisp = dias * c.totalQuadras * (L.toMin(c.fecha) - L.toMin(c.abre)) / 60;
+  const fimMes = new Date(Date.UTC(y, m, 0)).getUTCDate(); const dias = de > ate ? 0 : fimMes - Number(de.slice(8)) + 1; const horasDisp = dias * c.totalQuadras * (L.toMin(c.fecha) - L.toMin(c.abre)) / 60;
   const eventos = rs.filter((r) => (ativa(r) || (r.status === 'pendente' && r.origem === 'admin')) && r.tipo === 'evento');
   const canc = rs.filter((r) => r.status === 'cancelada' && r.tipo !== 'bloqueio');
   const manut = rs.filter((r) => r.tipo === 'bloqueio' && r.manut && r.status !== 'cancelada');
   const out = {
-    mes,
+    mes, inicioRel, antesDoInicio: de > ate,
     recebidoBruto: L.round2(pagos.reduce((t, r) => t + Number(r.valor_pix || 0), 0)),
     recebido: L.round2(pagos.reduce((t, r) => t + Number(r.valor_pix || 0), 0) - devDosPagos()),
     recebidoSite: L.round2(pagos.filter((r) => r.origem === 'site').reduce((t, r) => t + Number(r.valor_pix || 0), 0) - devDosPagos((e) => e.r.origem === 'site')),
@@ -1044,7 +1049,7 @@ async function relatorioMes(c, mes, csv, soTotais) {
   // ---- extras: comparação, ticket médio, clientes novos, antecedência, PIX dividido, quadras, horários vazios, conversão ----
   const [py, pm] = m === 1 ? [y - 1, 12] : [y, m - 1];
   const ant = await relatorioMes(c, `${py}-${String(pm).padStart(2, '0')}`, false, true);
-  out.anterior = { mes: ant.mes, recebido: ant.recebido, jogos: ant.jogosQuadra + ant.fixosPainel, jogadores: ant.jogadores, eventos: ant.eventos.length, ocupacao: ant.ocupacao };
+  out.anterior = { antes: ant.antesDoInicio, mes: ant.mes, recebido: ant.recebido, jogos: ant.jogosQuadra + ant.fixosPainel, jogadores: ant.jogadores, eventos: ant.eventos.length, ocupacao: ant.ocupacao };
   const pagosQ = jogos.filter((r) => r.tipo === 'quadra' && Number(r.valor) > 0);
   out.ticket = pagosQ.length ? L.round2(pagosQ.reduce((t, r) => t + Number(r.valor), 0) / pagosQ.length) : 0;
   out.ticketHora = pagosQ.length ? L.round2(pagosQ.reduce((t, r) => t + Number(r.valor), 0) / pagosQ.reduce((t, r) => t + horas(r), 0)) : 0;
@@ -1394,7 +1399,7 @@ async function rotear(req, res) {
     }
     if (M === 'GET' && p === '/admin/api/recebidos') {
       const dias = Math.max(1, Math.min(365, Number(q.dias) || 60));
-      const desde = new Date(Date.now() - dias * 864e5).toISOString();
+      const desde = new Date(Math.max(Date.now() - dias * 864e5, Date.parse(`${c.relatorioDesde || RELATORIO_DESDE}T00:00:00-04:00`))).toISOString();
       const rs0 = await db.all("SELECT * FROM reservas WHERE pago_em IS NOT NULL AND pago_em >= $1 AND valor_pix > 0 ORDER BY pago_em DESC", [desde]);
       const est = await estornosTodos(); const devPor = {}; for (const e of est) devPor[e.grupo] = L.round2((devPor[e.grupo] || 0) + e.valor);
       // desconta o que foi devolvido; pagamento devolvido inteiro some da lista
