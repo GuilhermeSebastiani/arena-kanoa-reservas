@@ -945,6 +945,32 @@ async function criarReservaAdmin(b, eu) {
   return r;
 }
 
+// ---------- estornos (PIX devolvido) ----------
+// lê o histórico das reservas de um mesmo pagamento e devolve cada devolução com valor e data:
+// total no Mercado Pago (reserva cancelada), devolução de um dia pelo painel, ou devolução parcial feita direto no MP
+const numBR = (t) => Number(String(t).replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+function linhasHist(r) { return String(r.historico || '').split('\n').filter(Boolean).map((l) => { const [quando, quem, acao] = l.split('|'); return { data: (quando || '').slice(0, 10), quem, acao: acao || '' }; }); }
+function estornosDoGrupo(rows) {
+  const mestre = rows.find((r) => !r.grupo || r.grupo === r.id) || rows[0];
+  const out = [];
+  const total = linhasHist(mestre).filter((h) => /PIX devolvido: reserva cancelada|PIX contestado/.test(h.acao)).pop();
+  if (total && mestre.status === 'cancelada') return [{ id: mestre.id, valor: L.round2(Number(mestre.valor_pix) || 0), data: total.data, como: /contestado/.test(total.acao) ? 'contestado no banco' : 'devolvido no Mercado Pago', r: mestre }];
+  let painel = 0;
+  for (const r of rows) for (const h of linhasHist(r)) { const mm = /devolveu (R\$\s?[\d.]+,\d{2}) no PIX/.exec(h.acao); if (mm) { const v = numBR(mm[1]); painel += v; out.push({ id: r.id, valor: v, data: h.data, como: `cancelado pelo painel (${h.quem})`, r }); } }
+  const parc = linhasHist(mestre).map((h) => ({ h, mm: /devolução parcial de (R\$\s?[\d.]+,\d{2})/.exec(h.acao) })).filter((x) => x.mm).map((x) => ({ v: numBR(x.mm[1]), data: x.h.data }));
+  const maxParc = parc.reduce((a, x) => (x.v > a.v ? x : a), { v: 0, data: null });
+  if (maxParc.v > painel + 0.009) out.push({ id: mestre.id, valor: L.round2(maxParc.v - painel), data: maxParc.data, como: 'devolução parcial no Mercado Pago', r: mestre });
+  return out;
+}
+// todas as devoluções dos pagamentos que têm histórico de devolução
+async function estornosTodos() {
+  const rs = await db.all("SELECT * FROM reservas WHERE historico LIKE '%devol%' OR historico LIKE '%contestado%'");
+  const grupos = {}; for (const r of rs) (grupos[r.grupo || r.id] ||= []).push(r);
+  // garante que o mestre do grupo esteja junto (ele guarda o valor pago)
+  for (const g of Object.keys(grupos)) if (!grupos[g].some((r) => r.id === g)) { const m = await db.get('SELECT * FROM reservas WHERE id = $1', [g]); if (m) grupos[g].push(m); }
+  return Object.entries(grupos).flatMap(([g, rows]) => estornosDoGrupo(rows).map((e) => ({ ...e, grupo: g })));
+}
+
 // ---------- relatórios do mês (aba Relatórios do painel) ----------
 const titulo = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/(^|\s)\S/g, (x) => x.toUpperCase());
 const separaNomes = (n) => String(n || '').split(/\s*,\s*|\s+e\s+/i).map((x) => x.trim()).filter((x) => x.length > 1);
@@ -954,6 +980,11 @@ async function relatorioMes(c, mes, csv, soTotais) {
   const [y, m] = mes.split('-').map(Number);
   const desde = new Date(Date.UTC(y, m - 1, 1, 4)).toISOString(), ateISO = new Date(Date.UTC(y, m, 1, 4)).toISOString();
   const pagos = await db.all("SELECT * FROM reservas WHERE pago_em IS NOT NULL AND pago_em >= $1 AND pago_em < $2 AND valor_pix > 0", [desde, ateISO]);
+  // devoluções: as de pagamentos deste mês saem do recebido; a lista do mês é pela data da devolução
+  const est = await estornosTodos();
+  const idsPagos = new Set(pagos.map((r) => r.grupo || r.id));
+  const devDosPagos = (filtro) => L.round2(est.filter((e) => idsPagos.has(e.grupo) && (!filtro || filtro(e))).reduce((t, e) => t + e.valor, 0));
+  const estMes = est.filter((e) => e.data.startsWith(mes)).sort((a, b) => a.data.localeCompare(b.data));
   const ativa = (r) => ['confirmada', 'conflito'].includes(r.status);
   // jogo conta se foi pago (ou é do painel aguardando cobrança, que segura o horário)
   const jogos = rs.filter((r) => (ativa(r) || (r.status === 'pendente' && r.origem === 'admin')) && ['quadra', 'fixo'].includes(r.tipo));
@@ -989,18 +1020,21 @@ async function relatorioMes(c, mes, csv, soTotais) {
   const dias = new Date(Date.UTC(y, m, 0)).getUTCDate(); const horasDisp = dias * c.totalQuadras * (L.toMin(c.fecha) - L.toMin(c.abre)) / 60;
   const eventos = rs.filter((r) => (ativa(r) || (r.status === 'pendente' && r.origem === 'admin')) && r.tipo === 'evento');
   const canc = rs.filter((r) => r.status === 'cancelada' && r.tipo !== 'bloqueio');
-  const devolvido = canc.reduce((t, r) => { const mm = /PIX de R\$ ([\d.,]+) devolvido/.exec(r.obs || ''); return t + (mm ? Number(mm[1].replace(/\./g, '').replace(',', '.')) : 0); }, 0);
   const manut = rs.filter((r) => r.tipo === 'bloqueio' && r.manut && r.status !== 'cancelada');
   const out = {
     mes,
-    recebido: L.round2(pagos.reduce((t, r) => t + Number(r.valor_pix || 0), 0)),
-    recebidoSite: L.round2(pagos.filter((r) => r.origem === 'site').reduce((t, r) => t + Number(r.valor_pix || 0), 0)),
+    recebidoBruto: L.round2(pagos.reduce((t, r) => t + Number(r.valor_pix || 0), 0)),
+    recebido: L.round2(pagos.reduce((t, r) => t + Number(r.valor_pix || 0), 0) - devDosPagos()),
+    recebidoSite: L.round2(pagos.filter((r) => r.origem === 'site').reduce((t, r) => t + Number(r.valor_pix || 0), 0) - devDosPagos((e) => e.r.origem === 'site')),
+    devolvidoDoMes: devDosPagos(),
+    estornos: estMes.map((e) => ({ data: e.data, valor: e.valor, como: e.como, resp: e.r.resp, tipo: e.r.tipo, jogo: e.r.data, inicio: e.r.inicio })),
+    estornosTotal: L.round2(estMes.reduce((t, e) => t + e.valor, 0)),
     jogosQuadra: jogos.length, avulsos: jogos.filter((r) => r.tipo === 'quadra').length, fixoMensal: jogos.filter((r) => r.tipo === 'fixo').length, fixosPainel: fixos.length,
     pelosite: jogos.filter((r) => r.origem === 'site').length, pelopainel: jogos.filter((r) => r.origem === 'admin').length,
     jogadores, semInfo, horasQuadra: L.round2(horasQuadra), ocupacao: horasDisp ? Math.round(horasQuadra / horasDisp * 1000) / 10 : 0,
     eventos: eventos.map((r) => ({ data: r.data, espaco: r.espaco, resp: r.resp, valor: r.valor, pago: r.valor_pix })), eventosValor: L.round2(eventos.reduce((t, r) => t + Number(r.valor || 0), 0)),
     isentoN, isentoValor: L.round2(isentoValor),
-    cancelados: canc.length, devolvido: L.round2(devolvido), manutencoes: manut.length,
+    cancelados: canc.length, devolvido: L.round2(estMes.reduce((t, e) => t + e.valor, 0)), manutencoes: manut.length,
     ranking: Object.values(pessoas).sort((a, b) => b.jogos - a.jogos || b.horas - a.horas).slice(0, 30).map((p) => ({ ...p, pago: L.round2(p.pago) })),
     grupos: Object.values(grupos).sort((a, b) => b.vezes - a.vezes),
     porDia, porHora: Object.entries(porHora).sort(), porEsporte: Object.entries(porEsporte).sort((a, b) => b[1] - a[1]),
@@ -1360,8 +1394,11 @@ async function rotear(req, res) {
     if (M === 'GET' && p === '/admin/api/recebidos') {
       const dias = Math.max(1, Math.min(365, Number(q.dias) || 60));
       const desde = new Date(Date.now() - dias * 864e5).toISOString();
-      const rs = await db.all("SELECT * FROM reservas WHERE pago_em IS NOT NULL AND pago_em >= $1 AND valor_pix > 0 AND status <> 'cancelada' ORDER BY pago_em DESC", [desde]);
-      return send(res, 200, { dias, reservas: rs.map((r) => ({ id: r.id, tipo: r.tipo, data: r.data, inicio: r.inicio, fim: r.fim, espaco: r.espaco, quadras_num: r.quadras_num, resp: r.resp, origem: r.origem, valor: r.valor, valor_pix: r.valor_pix, pago_em: r.pago_em, status: r.status })) });
+      const rs0 = await db.all("SELECT * FROM reservas WHERE pago_em IS NOT NULL AND pago_em >= $1 AND valor_pix > 0 ORDER BY pago_em DESC", [desde]);
+      const est = await estornosTodos(); const devPor = {}; for (const e of est) devPor[e.grupo] = L.round2((devPor[e.grupo] || 0) + e.valor);
+      // desconta o que foi devolvido; pagamento devolvido inteiro some da lista
+      const rs = rs0.map((r) => ({ ...r, valor_pix: L.round2(Number(r.valor_pix) - (devPor[r.grupo || r.id] || 0)), devolvido: devPor[r.grupo || r.id] || 0 })).filter((r) => r.valor_pix > 0.009);
+      return send(res, 200, { dias, reservas: rs.map((r) => ({ id: r.id, tipo: r.tipo, data: r.data, inicio: r.inicio, fim: r.fim, espaco: r.espaco, quadras_num: r.quadras_num, resp: r.resp, origem: r.origem, valor: r.valor, valor_pix: r.valor_pix, devolvido: r.devolvido, pago_em: r.pago_em, status: r.status })) });
     }
     if (M === 'POST' && p === '/admin/api/reservas') {
       const nova = await criarReservaAdmin(await lerJSON(req), eu);

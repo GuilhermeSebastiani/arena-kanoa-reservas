@@ -460,13 +460,13 @@ async function carregarRel() {
   const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
   $('#rel-corpo').innerHTML = `
     <div class="rel-cards">
-      <div class="card"><small>Recebido no PIX</small><b>${brl(r.recebido)}</b><small>${brl(r.recebidoSite)} pelo site</small></div>
+      <div class="card"><small>Recebido no PIX (já sem devoluções)</small><b>${brl(r.recebido)}</b><small>${brl(r.recebidoSite)} pelo site${r.devolvidoDoMes ? ` · ${brl(r.devolvidoDoMes)} devolvidos` : ''}</small></div>
       <div class="card"><small>Jogos de quadra</small><b>${r.jogosQuadra + r.fixosPainel}</b><small>${r.avulsos} avulsos · ${r.fixoMensal + r.fixosPainel} de fixo</small></div>
       <div class="card"><small>Pessoas que jogaram</small><b>${r.jogadores}</b><small>${r.semInfo ? `+ ${r.semInfo} reserva${r.semInfo > 1 ? 's' : ''} sem nº de jogadores` : 'contando pelas divisões do PIX'}</small></div>
       <div class="card"><small>Ocupação das quadras</small><b>${String(r.ocupacao).replace('.', ',')}%</b><small>${String(r.horasQuadra).replace('.', ',')} h de quadra usadas</small></div>
       <div class="card"><small>Eventos</small><b>${r.eventos.length}</b><small>${brl(r.eventosValor)} em eventos</small></div>
       <div class="card"><small>Donos que jogaram</small><b>${r.isentoN}</b><small>${brl(r.isentoValor)} que vocês não pagaram</small></div>
-      <div class="card"><small>Cancelamentos</small><b>${r.cancelados}</b><small>${r.devolvido ? `${brl(r.devolvido)} devolvidos no PIX` : 'nenhum PIX devolvido'}</small></div>
+      <div class="card"><small>Cancelamentos</small><b>${r.cancelados}</b><small>${r.estornos.length ? `${r.estornos.length} PIX devolvido${r.estornos.length > 1 ? 's' : ''}: ${brl(r.estornosTotal)}` : 'nenhum PIX devolvido'}</small></div>
       <div class="card"><small>Por onde reservaram</small><b>${r.pelosite} · ${r.pelopainel}</b><small>site · painel</small></div>
     </div>
     <div class="rel-cards">
@@ -488,6 +488,7 @@ async function carregarRel() {
       <div class="card"><h3 style="margin-top:0">🕐 Ocupação por horário (%)</h3>${barras(r.porHoraOcup)}<small class="vazio">Horários com barra curta estão mais vazios: bons para promoção.</small></div>
       <div class="card"><h3 style="margin-top:0">Uso de cada quadra (horas)</h3>${barras(r.usoQuadra)}</div>
       <div class="card"><h3 style="margin-top:0">🆕 Clientes novos</h3>${r.novos.length ? `<p style="margin:0;line-height:1.7">${r.novos.map(esc).join(' · ')}</p>` : '<p class="vazio">Ninguém novo neste mês.</p>'}</div>
+      <div class="card"><h3 style="margin-top:0">↩️ Estornos (PIX devolvidos)</h3>${r.estornos.length ? `<table class="rank"><tr><th>Devolvido em</th><th>Quem</th><th>Reserva</th><th>Como</th><th class="n">Valor</th></tr>${r.estornos.map((e) => `<tr><td>${e.data.slice(8)}/${e.data.slice(5, 7)}</td><td>${esc(e.resp || '')}</td><td>${e.tipo === 'evento' ? 'Evento' : e.tipo === 'fixo' ? 'Fixo' : 'Quadra'} ${e.jogo.slice(8)}/${e.jogo.slice(5, 7)}${e.inicio ? ' ' + e.inicio : ''}</td><td>${esc(e.como)}</td><td class="n">${brl(e.valor)}</td></tr>`).join('')}</table><div class="tot" style="text-align:right;font-weight:900;margin-top:6px">Total devolvido: ${brl(r.estornosTotal)}</div>` : '<p class="vazio">Nenhum PIX devolvido neste mês.</p>'}</div>
       <div class="card"><h3 style="margin-top:0">🎉 Eventos</h3>${r.eventos.length ? `<table class="rank"><tr><th>Dia</th><th>Quem</th><th>Espaço</th><th class="n">Valor</th></tr>${r.eventos.map((e) => `<tr><td>${e.data.slice(8)}/${e.data.slice(5, 7)}</td><td>${esc(e.resp || '')}</td><td>${e.espaco === 'quiosque' ? 'Quiosque' : 'Arena'}</td><td class="n">${brl(e.valor)}</td></tr>`).join('')}</table>` : '<p class="vazio">Sem eventos no mês.</p>'}${r.manutencoes ? `<p class="vazio">🔧 ${r.manutencoes} manutenç${r.manutencoes > 1 ? 'ões' : 'ão'} no mês.</p>` : ''}</div>
     </div>`;
 }
