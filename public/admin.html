@@ -661,14 +661,21 @@ function linhaPg(nome = '', pessoas = 1) {
   const d = document.createElement('div'); d.className = 'pg';
   d.innerHTML = `<input placeholder="ex: Fulano e Ciclano" value="${esc(nome)}"><select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select><button type="button" title="Tirar">✕</button>`;
   const [inp, sel, bt] = d.children;
-  inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && sel.value === '1' && !inp.dataset.mexeu) sel.value = String(inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length); conta(); };
+  inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && sel.value === '1' && !inp.dataset.mexeu) sel.value = String(Math.min(sel.options.length, inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length)); conta(); };
   sel.onchange = () => { inp.dataset.mexeu = '1'; conta(); };
   bt.onclick = () => { d.remove(); conta(); };
   $('#n-pg-lista').appendChild(d); return d;
 }
 $('#n-pg-mais').onclick = () => { linhaPg().querySelector('input').focus(); conta(); };
 function pagadores() { return [...document.querySelectorAll('#n-pg-lista .pg')].map((d) => ({ nome: d.children[0].value.trim(), pessoas: Number(d.children[1].value) })).filter((x) => x.nome); }
+function opcoesPessoas(sel, max) {
+  const atual = Number(sel.value) || 1; max = Math.max(1, Math.min(40, max || 6));
+  if (sel.options.length === max) return;
+  sel.innerHTML = Array.from({ length: max }, (_, k) => `<option value="${k + 1}">${k + 1} pessoa${k ? 's' : ''}</option>`).join('');
+  sel.value = String(Math.min(atual, max));
+}
 function sitPagadores(por, pag) {
+  document.querySelectorAll('#n-pg-lista select').forEach((x) => opcoesPessoas(x, pag || 6));
   const el = $('#n-pg-sit'); const ps = pagadores();
   $('#n-pagadores').hidden = !['total', 'receber'].includes($('#n-pag').value);
   if (!ps.length || !por) { el.innerHTML = ''; return; }

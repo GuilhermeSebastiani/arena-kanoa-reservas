@@ -1210,14 +1210,22 @@ function dvLinha(nome = '', pessoas = 1, voce = false) {
   const d = document.createElement('div'); d.className = 'dv-pg';
   d.innerHTML = `${voce ? '<div class="voce" id="dv-voce">Você</div>' : `<input placeholder="ex: Fulano e Ciclano" maxlength="60" value="${escH(nome)}">`}<select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select>${voce ? '<span></span>' : '<button type="button" aria-label="Tirar">✕</button>'}`;
   const inp = voce ? null : d.querySelector('input'); const sel = d.querySelector('select');
-  if (inp) inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && !sel.dataset.mexeu) sel.value = String(Math.min(6, inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length)); dvConta(); };
+  if (inp) inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && !sel.dataset.mexeu) sel.value = String(Math.min(sel.options.length, inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length)); dvConta(); };
   sel.onchange = () => { sel.dataset.mexeu = '1'; dvConta(); };
   if (!voce) d.querySelector('button').onclick = () => { d.remove(); dvConta(); };
   $('#dv-lista').appendChild(d); return d;
 }
 function dvPagadores() { return [...document.querySelectorAll('#dv-lista .dv-pg')].map((d, k) => ({ nome: k === 0 ? $('#nome').value.trim() : d.querySelector('input').value.trim(), pessoas: Number(d.querySelector('select').value) })); }
 function dvAtivo() { return !$('#dividir-box').hidden && $('#dv-on').checked; }
+// a escolha de "quantas pessoas" de cada pagador vai de 1 até o total de jogadores
+function opcoesPessoas(sel, max) {
+  const atual = Number(sel.value) || 1; max = Math.max(1, Math.min(20, max || 6));
+  if (sel.options.length === max) return;
+  sel.innerHTML = Array.from({ length: max }, (_, k) => `<option value="${k + 1}">${k + 1} pessoa${k ? 's' : ''}</option>`).join('');
+  sel.value = String(Math.min(atual, max));
+}
 function dvConta() {
+  document.querySelectorAll('#dv-lista select').forEach((x) => opcoesPessoas(x, Number($('#dv-n').value) || 6));
   const el = $('#dv-sit'); if (!dvAtivo()) { el.innerHTML = ''; renderResumo(); return; }
   if ($('#dv-voce')) $('#dv-voce').textContent = $('#nome').value.trim() ? `Você (${$('#nome').value.trim().split(' ')[0]})` : 'Você';
   const total = preco(st.quadras, st.dur); const N = Number($('#dv-n').value) || 0; const ps = dvPagadores();
