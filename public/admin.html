@@ -559,10 +559,13 @@ function relatorio(k) {
 // ---------- agenda ----------
 async function carregarAgenda() {
   const de = hojeStr(), ate = addDias(de, 60);
-  const j = await api(`/admin/api/reservas?de=${de}&ate=${ate}`);
+  const j = await api(`/admin/api/reservas?de=${addDias(de, -1)}&ate=${ate}`);
+  // de ontem só aparecem os bloqueios de quadra (para gerar o PIX da galera no dia seguinte)
+  j.reservas = j.reservas.filter((r) => r.data >= de || (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada'));
+  j.fixos = j.fixos.filter((f) => f.data >= de);
   window.__lista = j.reservas;
   $('#aviso-teste').hidden = !j.modoTeste;
-  const ativas = j.reservas.filter((r) => ['confirmada','pendente','conflito'].includes(r.status));
+  const ativas = j.reservas.filter((r) => r.data >= de && ['confirmada','pendente','conflito'].includes(r.status));
   const semana = addDias(de, 7);
   const n7 = ativas.filter((r) => r.data < semana);
   const fx7 = j.fixos.filter((f) => !f.cancelado && f.data < semana);

@@ -685,7 +685,8 @@ const DONOS = ['Guilherme', 'Jussara', 'Juliana', 'Tiago'];
 const inicioDe = (r) => Date.parse(`${r.data}T${r.tipo === 'evento' || !r.inicio ? '08:00' : r.inicio}:00-04:00`);
 // gera o PIX de uma reserva do painel e grava na reserva (o pagamento confirma sozinho pelo webhook)
 async function gerarPixPainel(r, valor) {
-  const ate = Math.min(Date.now() + 7 * 864e5, Math.max(Date.now() + 3600e3, Date.parse(`${r.data}T23:59:00-04:00`)));
+  // PIX de bloqueio que virou cobrança (jogo já marcado/acontecendo): vale 7 dias para a galera pagar com calma
+  const ate = r.deBloqueio ? Date.now() + 7 * 864e5 : Math.min(Date.now() + 7 * 864e5, Math.max(Date.now() + 3600e3, Date.parse(`${r.data}T23:59:00-04:00`)));
   const onde = r.tipo === 'evento' ? (r.espaco === 'quiosque' ? 'Quiosque' : 'Arena Completa') : `quadra ${r.inicio || ''}`;
   const pix = await mp.criarPix({ reservaId: r.id, valor, descricao: `Arena Kanoa - ${onde} ${r.data.slice(8)}/${r.data.slice(5, 7)}`, nome: r.resp,
     email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(ate), notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
@@ -873,7 +874,7 @@ async function criarReservaAdmin(b, eu) {
     if (bl && bl.tipo === 'bloqueio' && !bl.manut && bl.status === 'confirmada') {
       await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [bl.id]);
       await registrar(bl.id, eu, 'transformou o bloqueio em reserva com PIX');
-      r.obs = [r.obs, 'era um bloqueio'].filter(Boolean).join(' | ');
+      r.obs = [r.obs, 'era um bloqueio'].filter(Boolean).join(' | '); r.deBloqueio = true;
     }
   }
   if (tipo === 'bloqueio' && r.espaco === 'tudo') pagamento = 'sem';
