@@ -1168,7 +1168,7 @@ function cotar() {
         const n = it.datas.filter((x) => x.ok).length;
         sb.innerHTML = `${n} dia${n !== 1 ? 's' : ''} × ${it.horas}h × ${it.quadras} quadra${it.quadras > 1 ? 's' : ''} × ${brl(c.valorHora)} = <b>${brl(it.valor)}</b>`;
       });
-      $('#fx-total').hidden = !(c.total > 0); $('#fx-total-v').textContent = brl(c.total);
+      $('#fx-total').hidden = !(c.total > 0); $('#fx-total-v').textContent = brl(c.total); if (dvAtivo()) { dv.sig = ''; dvConta(); }
     } catch (e) { st.fx.cot = null; $('#fx-total').hidden = true; }
     const pronto = !!(st.fx.cot && st.fx.cot.total > 0);
     $('#bloco-dados').hidden = !pronto; $('#titulo-dados').textContent = '3. Seus dados';
@@ -1227,12 +1227,12 @@ function linhasResumo() {
   return { html: `${quando}<div>Evento · ${nome}</div><div class="total">${brl(e.valor)}</div>${escolha}${sinal ? (total ? `<div class="nota">Você paga o valor total agora e o evento já fica quitado.</div>` : `<div class="nota">Agora você paga o sinal de <b>${brl(e.sinal)}</b> para garantir a data. O restante (${brl(e.valor - e.sinal)}) é pago até o dia do evento: 24 horas antes, a gente te manda o link do PIX.</div>`) + `<div class="nota nota-sinal">Como a data fica reservada só para você, o ${total ? 'valor' : 'sinal'} não é devolvido em caso de cancelamento.</div>` : ''}`, pix: total ? e.valor : e.sinal };
 }
 function renderResumo() {
-  $('#dividir-box').hidden = !(st.tipo === 'quadra' && !modoFixo());
+  $('#dividir-box').hidden = !(st.tipo === 'quadra' || modoFixo());
   const r = linhasResumo();
   const hq = st.cfg.holdQuadraMin || 5;
   $('#resumo').innerHTML = r.html + (st.tipo === 'quadra'
     ? `<div class="nota">⏱️ Depois de gerar o PIX, você tem <b>${hq} minutos</b> para pagar e garantir o horário.${dvAtivo() ? ' Pagando a sua parte, a quadra já é sua: a galera tem 1 hora para pagar a parte dela, sem correria.' : ''}</div>`
-    : `<div class="nota">O horário fica segurado por ${st.cfg.holdMin} minutos enquanto você paga.</div>`);
+    : `<div class="nota">O horário fica segurado por ${st.cfg.holdMin} minutos enquanto você paga.${modoFixo() && dvAtivo() ? ' Pagando a sua parte, o mês já fica seu: a galera tem 1 hora para pagar a parte dela.' : ''}</div>`);
   $('#btn-pix').textContent = dvAtivo() ? 'Gerar o PIX de cada um' : `Gerar PIX de ${brl(r.pix)}`;
   document.querySelectorAll('[data-pg]').forEach((b) => b.onclick = () => { st.pagarTotal = b.dataset.pg === 'total'; renderResumo(); atualizaBarra(); });
 }
@@ -1279,16 +1279,18 @@ function dvPagadores() {
   for (const x of dv.pg) { const n = junta(x.a, ...x.ex); if (!x.a.trim()) { out[0].pessoas += 1 + dvCheios(x.ex); continue; } out.push({ nome: nomeDe(n), nomes: n, pessoas: n.length }); }
   return out;
 }
+// valor que se divide: a quadra avulsa ou o mês inteiro do fixo
+function totalDv() { return modoFixo() ? ((st.fx.cot && st.fx.cot.total) || 0) : preco(st.quadras, st.dur); }
 function dvAtivo() { return !$('#dividir-box').hidden && $('#dv-on').checked; }
 function dvResumo() {
-  const total = preco(st.quadras, st.dur); const N = Number($('#dv-n').value) || 0; const por = Math.round(total / N * 100) / 100;
+  const total = totalDv(); const N = Number($('#dv-n').value) || 0; const por = Math.round(total / N * 100) / 100;
   const ps = dvPagadores(); const sem = dv.pg.filter((x) => !x.a.trim()).length;
   $('#dv-sit').innerHTML = `${brl(total)} ÷ ${N} = <b>${brl(por)}</b> por pessoa<br>${dv.excesso ? `<span style="color:#B3261E;font-weight:800">Tem ${dv.excesso} nome${dv.excesso > 1 ? 's' : ''} a mais que o número de jogadores. Aumente "Quantas pessoas vão jogar" ou tire um nome.</span><br>` : ''}${ps.length} PIX: ${ps.map((x) => `${escH(x.nome || 'Seu nome')} <b>${brl(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ')}${sem ? `<br><small>${sem} linha${sem > 1 ? 's' : ''} sem nome: ${sem > 1 ? 'ficam' : 'fica'} no seu PIX.</small>` : ''}`;
   renderResumo();
 }
 function dvConta() {
   const el = $('#dv-sit'); if (!dvAtivo()) { el.innerHTML = ''; renderResumo(); return; }
-  const total = preco(st.quadras, st.dur); const N = Math.min(20, Number($('#dv-n').value) || 0);
+  const total = totalDv(); const N = Math.min(20, Number($('#dv-n').value) || 0);
   if (N < 2) { $('#dv-lista').innerHTML = ''; dv.sig = ''; el.innerHTML = 'Informe quantas pessoas vão jogar.'; renderResumo(); return; }
   dvRender(N, Math.round(total / N * 100) / 100); dvResumo();
 }
@@ -1328,7 +1330,7 @@ $('#btn-pix').onclick = async () => {
   const btn = $('#btn-pix'); const err = $('#erro');
   err.hidden = true;
   const body = { tipo: st.tipo, data: st.data, nome: $('#nome').value.trim(), telefone: $('#tel').value.trim(), email: '' };
-  if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens });
+  if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens }, dvAtivo() && dvPagadores().length > 1 ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
   else if (st.tipo === 'quadra') Object.assign(body, { esporte: st.esporte, confirmaEsporte: !!st.esOk, dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null }, dvAtivo() && dvPagadores().length > 1 ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
   else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim(), pagarTotal: !!st.pagarTotal });
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }

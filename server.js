@@ -286,7 +286,24 @@ async function criarFixoSite(body, ip) {
     const linhas = cot.linhas.sort((a, z) => a.data.localeCompare(z.data) || a.inicio.localeCompare(z.inicio));
     const [y, m] = cot.mes.split('-');
     const resumo = cot.itens.map((it) => `${it.nomeDia} ${it.inicio}-${it.fim} (${it.quadras} quadra${it.quadras > 1 ? 's' : ''})`).join('; ');
-    const pix = await mp.criarPix({
+    // dividir o mês com a galera: cada pagador recebe o PIX da sua parte (quem reserva é a 1ª linha)
+    let partes = null;
+    if (body.dividir && typeof body.dividir === 'object') {
+      const N = Math.floor(Number(body.dividir.jogadores) || 0);
+      if (N < 2 || N > 20) throw Object.assign(new Error('Para dividir, informe de 2 a 20 pessoas.'), { status: 400 });
+      const ps = (Array.isArray(body.dividir.partes) ? body.dividir.partes : []).slice(0, 20).map((x, k) => {
+        let n = String(x.nome || '').trim(); if (k === 0 && !n.toLowerCase().startsWith(nome.toLowerCase())) n = nome;
+        const nomes = (Array.isArray(x.nomes) ? x.nomes : []).map((v) => String(v || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+        return { nome: n.slice(0, 120), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)), ...(nomes.length ? { nomes } : {}) };
+      });
+      const soma = ps.reduce((t, x) => t + x.pessoas, 0);
+      if (ps.length >= 2) {
+        if (soma !== N) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${N}. Confira.`), { status: 400 });
+        const por = L.round2(cot.total / N);
+        partes = ps.map((x) => ({ ...x, valor: L.round2(por * x.pessoas), status: 'pendente' }));
+      }
+    }
+    const pix = partes ? { id: 'partes', copia: null, qrBase64: null, teste: mp.modoTeste() } : await mp.criarPix({
       reservaId: grupo, valor: cot.total, descricao: `Arena Kanoa - fixo mensal ${m}/${y}`, nome,
       email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(expira),
       notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined,
@@ -300,9 +317,15 @@ async function criarFixoSite(body, ip) {
         `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, email, valor, valor_pix, status, origem,
           mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num, grupo)
          VALUES ($1,'fixo',$2,$3,$4,$5,NULL,$6,$7,NULL,$8,$9,'pendente','site',$10,$11,$12,$13,$14,$15,$16,$17)`,
-        [id, l.data, l.inicio, l.fim, l.quadras, nome, telefone, valor, mestre ? cot.total : 0, pix.id,
+        [id, l.data, l.inicio, l.fim, l.quadras, nome, telefone, valor, mestre && !partes ? cot.total : 0, pix.id,
           mestre ? (pix.copia || null) : null, mestre ? (pix.qrBase64 || null) : null, expira, `Fixo mensal ${m}/${y}: ${resumo}`, agora, l.quadras_num, grupo],
       );
+    }
+    if (partes) {
+      await db.run('UPDATE reservas SET partes = $1, obs = $2 WHERE id = $3', [JSON.stringify(partes), `Fixo mensal ${m}/${y}: ${resumo} | dividido entre ${partes.reduce((t, x) => t + x.pessoas, 0)} pessoas`, grupo]);
+      const ps2 = await gerarPixPartesSemTrava(grupo);
+      const mestreP = await db.get('SELECT * FROM reservas WHERE id = $1', [grupo]);
+      return { ...(await publicaFixo(mestreP)), copia: ps2[0].copia || null, qr: ps2[0].qr || null, valorPix: ps2[0].valor, teste: pix.teste };
     }
     const mestre = await db.get('SELECT * FROM reservas WHERE id = $1', [grupo]);
     if (mp.modo() === 'manual') avisos.avisarFixo(mestre, await db.all('SELECT * FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [grupo]), 'aguardando');
@@ -719,7 +742,7 @@ async function gerarPixPartesSemTrava(id, soVencidos = false) {
       // pelo site: o PIX de cada um vale até o horário do jogo (no máx. 24h); pelo painel: 7 dias
       const ate = r.origem === 'site' ? new Date(Math.max(Date.now() + 35 * 60e3, Math.min(Date.now() + 864e5, inicioDe(r)))) : new Date(Date.now() + 7 * 864e5);
       try {
-        const pix = await mp.criarPix({ reservaId: `parte-${r.id}-${i}-${v}`, valor: x.valor, descricao: `Arena Kanoa - quadra ${r.data.slice(8)}/${r.data.slice(5, 7)} - ${x.nome}`, nome: x.nome,
+        const pix = await mp.criarPix({ reservaId: `parte-${r.id}-${i}-${v}`, valor: x.valor, descricao: `Arena Kanoa - ${r.tipo === 'fixo' ? `fixo mensal ${r.data.slice(5, 7)}/${r.data.slice(0, 4)}` : `quadra ${r.data.slice(8)}/${r.data.slice(5, 7)}`} - ${x.nome}`, nome: x.nome,
           email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: ate, notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
         Object.assign(x, { v, pixId: pix.id, copia: pix.copia || null, qr: pix.qrBase64 || null, expira: ate.toISOString() });
       } catch (e) { console.error('[parte pix]', e.message); }
@@ -757,7 +780,10 @@ async function aplicarParte(id, i, pagoEm, quem, isento = false) {
       if (novaQ && novaQ !== r.quadras_num) { await db.run('UPDATE reservas SET quadras_num = $1 WHERE id = $2', [novaQ, id]); await registrar(id, { nome: 'Sistema' }, `PIX pago depois do prazo: passou para a Quadra ${novaQ.replace(',', ' e ')}`); }
       const prazo = new Date(Math.min(Date.now() + 3600e3, Math.max(Date.now() + 10 * 60e3, inicioDe(r)))).toISOString();
       partes[0].prazo = prazo;
+      // fixo mensal: as outras datas do mês seguem a mesma situação (se o prazo venceu, confere cada data)
+      if (r.grupo && !L.ativa(r, agoraISO())) { const c = await cfg(); for (const x of await db.all('SELECT * FROM reservas WHERE grupo = $1 AND id <> $2', [r.grupo, id])) { const outras = (await reservasEntre(x.data, x.data)).filter((o) => o.id !== x.id && o.grupo !== r.grupo); const oc = L.ocupacaoDoDia(c, x.data, outras, agoraISO()); if (oc.quadrasBloqueadas || !L.escolherQuadras(c, oc, L.toMin(x.inicio), L.toMin(x.fim), x.quadras)) livre = false; } }
       await db.run('UPDATE reservas SET partes = $1, status = $2, pago_em = $3 WHERE id = $4', [JSON.stringify(partes), livre ? 'confirmada' : 'conflito', agoraISO(), id]);
+      if (r.grupo) await db.run('UPDATE reservas SET status = $1, pago_em = $2 WHERE grupo = $3 AND id <> $4', [livre ? 'confirmada' : 'conflito', agoraISO(), r.grupo, id]);
       avisos.avisarReserva(await db.get('SELECT * FROM reservas WHERE id = $1', [id]), livre ? 'pago' : 'conflito');
     } else if (todos) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE id = $2 AND status = 'pendente'", [agoraISO(), id]);
     await registrar(id, quem || { nome: 'Mercado Pago' }, `${partes[i].nome} ${isento ? `marcado como pago pelo painel (dono, sem PIX): ${reais(partes[i].valor)}` : `pagou ${reais(partes[i].valor)}`}${todos ? ' (todos pagaram)' : ''}${extra}`);
@@ -1000,20 +1026,31 @@ async function relatorioMes(c, mes, csv, soTotais) {
   const pessoas = {}; const porDia = [0, 0, 0, 0, 0, 0, 0]; const porHora = {}; const porEsporte = {};
   let jogadores = 0, semInfo = 0, horasQuadra = 0, isentoValor = 0, isentoN = 0;
   const conta = (nome, h, tipo) => { const k = titulo(nome); if (!k) return; const p = (pessoas[k] ||= { nome: k, jogos: 0, horas: 0, pago: 0, fixo: 0 }); p.jogos++; p.horas += h; if (tipo === 'fixo') p.fixo++; };
+  // ranking e pessoas: só jogos que já aconteceram. Fixo mensal usa a divisão do PIX do mês (guardada na 1ª data)
+  const agL = L.agoraLocal(); const jogou = (r) => r.data < agL.data || (r.data === agL.data && L.toMin(r.fim) <= agL.min);
+  const partesGrupo = {};
+  for (const g of [...new Set(jogos.filter((r) => r.tipo === 'fixo' && r.grupo).map((r) => r.grupo))]) { const m0 = rs.find((x) => x.id === g) || await db.get('SELECT partes FROM reservas WHERE id = $1', [g]); partesGrupo[g] = m0 ? lerPartes(m0) : null; }
+  const alugueis = {}; const aluga = (nome, h, valor) => { const k = titulo(nome); if (!k) return; const a = (alugueis[k] ||= { nome: k, vezes: 0, horas: 0, valor: 0 }); a.vezes++; a.horas += h; a.valor += Number(valor) || 0; };
+  const pagoVisto = new Set();
   for (const r of jogos) {
     const h = horas(r); const nq = String(r.quadras_num || '').split(',').filter(Boolean).length || Number(r.quadras) || 1;
     horasQuadra += h * nq; porDia[L.diaSemana(r.data)]++; const hi = r.inicio.slice(0, 2) + 'h'; porHora[hi] = (porHora[hi] || 0) + 1;
     const esp = r.tipo === 'fixo' ? 'fixo mensal' : ({ volei: 'vôlei', futevolei: 'futevôlei' }[r.esporte] || 'beach tennis'); porEsporte[esp] = (porEsporte[esp] || 0) + 1;
-    const ps = lerPartes(r);
+    if (!jogou(r)) continue;
+    aluga(r.resp, h, r.valor);
+    const ps = lerPartes(r) || (r.tipo === 'fixo' && r.grupo ? partesGrupo[r.grupo] : null);
     if (ps) {
       const linhasP = ps.filter((x) => !x.restante);
       jogadores += linhasP.reduce((t, x) => t + (Number(x.pessoas) || 0), 0);
+      const chave = r.grupo || r.id;
       for (const x of linhasP) {
         const nomes = x.nomes && x.nomes.length ? x.nomes : separaNomes(x.nome);
         nomes.forEach((n) => conta(n, h, r.tipo));
+        if (pagoVisto.has(chave)) continue; // o valor pago do fixo conta uma vez só, não em cada data
         if (x.status === 'isento') { isentoValor += Number(x.valor) || 0; isentoN++; }
         if (x.status === 'pago' && nomes[0]) { const k = titulo(nomes[0]); if (pessoas[k]) pessoas[k].pago += Number(x.valor) || 0; }
       }
+      pagoVisto.add(chave);
     } else {
       const mj = /(\d+) jogador/.exec(r.obs || ''); if (mj) jogadores += Number(mj[1]); else semInfo++;
       conta(r.resp, h, r.tipo);
@@ -1023,7 +1060,7 @@ async function relatorioMes(c, mes, csv, soTotais) {
   // fixos do painel (toda semana) que aconteceram no mês
   const fixos = de > ate ? [] : (await fixosNoPeriodo(c, de, ate, rs)).filter((f) => f.data.startsWith(mes) && !f.cancelado && !f.cedeAoEvento);
   const grupos = {};
-  for (const f of fixos) { const h = (L.toMin(f.fim) - L.toMin(f.inicio)) / 60; const nq = String(f.quadrasNum || '1').split(',').length; horasQuadra += h * nq; porDia[L.diaSemana(f.data)]++; const hi = f.inicio.slice(0, 2) + 'h'; porHora[hi] = (porHora[hi] || 0) + 1; const k = titulo(f.nome); (grupos[k] ||= { nome: k, vezes: 0, horas: 0 }); grupos[k].vezes++; grupos[k].horas += h * nq; }
+  for (const f of fixos) { const h = (L.toMin(f.fim) - L.toMin(f.inicio)) / 60; const nq = String(f.quadrasNum || '1').split(',').length; if (jogou(f)) aluga(f.nome, h * nq, 0); horasQuadra += h * nq; porDia[L.diaSemana(f.data)]++; const hi = f.inicio.slice(0, 2) + 'h'; porHora[hi] = (porHora[hi] || 0) + 1; const k = titulo(f.nome); (grupos[k] ||= { nome: k, vezes: 0, horas: 0 }); grupos[k].vezes++; grupos[k].horas += h * nq; }
   // horas de quadra disponíveis no mês (2 quadras, do abre ao fecha, todos os dias)
   const fimMes = new Date(Date.UTC(y, m, 0)).getUTCDate(); const dias = de > ate ? 0 : fimMes - Number(de.slice(8)) + 1; const horasDisp = dias * c.totalQuadras * (L.toMin(c.fecha) - L.toMin(c.abre)) / 60;
   const eventos = rs.filter((r) => (ativa(r) || (r.status === 'pendente' && r.origem === 'admin')) && r.tipo === 'evento');
@@ -1045,6 +1082,7 @@ async function relatorioMes(c, mes, csv, soTotais) {
     cancelados: canc.length, devolvido: L.round2(estMes.reduce((t, e) => t + e.valor, 0)), manutencoes: manut.length,
     ranking: Object.values(pessoas).sort((a, b) => b.jogos - a.jogos || b.horas - a.horas).slice(0, 30).map((p) => ({ ...p, pago: L.round2(p.pago) })),
     grupos: Object.values(grupos).sort((a, b) => b.vezes - a.vezes),
+    alugueis: Object.values(alugueis).sort((a, b) => b.vezes - a.vezes || b.horas - a.horas).slice(0, 30).map((a) => ({ ...a, horas: L.round2(a.horas), valor: L.round2(a.valor) })),
     porDia, porHora: Object.entries(porHora).sort(), porEsporte: Object.entries(porEsporte).sort((a, b) => b[1] - a[1]),
   };
   if (soTotais) return out;
