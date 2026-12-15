@@ -1232,7 +1232,7 @@ $('#dv-n').oninput = dvConta; $('#nome').addEventListener('input', () => { if (d
 $('#dv-mais').onclick = () => { dvLinha().querySelector('input').focus(); dvConta(); };
 function msgGrupoSite(r) {
   const p = r.partes; const onde = `${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : 'Quadra'} · ${fmtData(r.data)} · ${r.inicio} às ${r.fim}`;
-  return [`🎾 ${onde}`, `${brl(p.porPessoa)} por pessoa · PIX de cada um (toque no link para pagar):`, ...p.lista.filter((x) => !x.restante).map((x) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : x.status === 'isento' ? ' (dono)' : ` → ${location.origin}/parte/${r.id}/${x.i}`}`), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
+  return [`🎾 ${onde}`, `${brl(p.porPessoa)} por pessoa · PIX de cada um (toque no link para pagar):`, ...p.lista.filter((x) => !x.restante).map((x) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${x.i}`}`), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
 }
 function renderPartes(r, el, vis) {
   const p = r.partes; if (!p) { el.hidden = true; el.innerHTML = ''; return; }
@@ -1241,7 +1241,7 @@ function renderPartes(r, el, vis) {
   const prazo = p.prazo ? new Date(p.prazo).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
   const rest = p.lista.find((x) => x.restante && x.status === 'pendente');
   const pend = p.lista.filter((x) => !x.restante && x.status === 'pendente');
-  let h = `<h4>${vis ? 'Quem já pagou' : 'Pagamento dividido'} · ${brl(p.porPessoa)} por pessoa</h4><ul>${p.lista.filter((x) => !x.restante).map((x) => `<li><span class="${['pago','isento'].includes(x.status) ? 'pago' : x.status === 'transferida' ? 'tr' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'isento' ? '🎾' : x.status === 'transferida' ? '↪' : '⏳'} ${x.i === meu ? 'Você' : escH(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${x.status === 'isento' ? 'dono, não paga' : brl(x.valor)}</span>${x.status === 'pendente' && x.i !== meu ? (vis ? `<a class="pg-a" href="/parte/${r.id}/${x.i}">Pagar</a>` : `<button type="button" data-cpl="${x.i}">Copiar link</button>`) : ''}</li>`).join('')}</ul>`;
+  let h = `<h4>${vis ? 'Quem já pagou' : 'Pagamento dividido'} · ${brl(p.porPessoa)} por pessoa</h4><ul>${p.lista.filter((x) => !x.restante).map((x) => `<li><span class="${['pago','isento'].includes(x.status) ? 'pago' : x.status === 'transferida' ? 'tr' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'isento' ? '🎾' : x.status === 'transferida' ? '↪' : '⏳'} ${x.i === meu ? 'Você' : escH(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status === 'pendente' && x.i !== meu ? (vis ? `<a class="pg-a" href="/parte/${r.id}/${x.i}">Pagar</a>` : `<button type="button" data-cpl="${x.i}">Copiar link</button>`) : ''}</li>`).join('')}</ul>`;
   if (pend.length && !rest && !vis) h += `<button type="button" class="grupo" id="cp-grupo">Copiar mensagem para o grupo</button>`;
   if (vis && rest) h += `<div class="nota" style="margin-top:8px">O prazo da galera acabou: o que faltava (${brl(rest.valor)}) ficou com quem reservou.</div>`;
   if (!vis) h += `<button type="button" class="meulink" id="meu-link">📲 Mandar o link desta reserva pro meu WhatsApp</button><div class="nota" style="margin-top:6px">Assim você acompanha quem pagou de qualquer celular, mesmo se fechar esta página.</div>`;
@@ -1372,7 +1372,7 @@ function mostrarOk(r) {
   clearInterval(poll); clearInterval(tick); guarda.set(!r.parte && r.partes && r.partes.lista.some((x) => x.status === 'pendente') ? r.id : null);
   ['#passo-escolha', '#passo-pix', '#passo-expirou'].forEach((s) => $(s).hidden = true);
   $('#passo-ok').hidden = false; atualizaBarra();
-  $('#passo-ok h3').textContent = r.parte && r.isento ? 'Essa parte é de um dono da Arena 🎾' : r.parte ? 'PIX recebido! Bom jogo 🎾' : r.saldo ? 'Restante pago! Evento quitado' : 'Reserva confirmada!';
+  $('#passo-ok h3').textContent = r.parte ? 'PIX recebido! Bom jogo 🎾' : r.saldo ? 'Restante pago! Evento quitado' : 'Reserva confirmada!';
   $('#resumo-ok').innerHTML = resumoReserva(r);
   renderPartes(r, $('#partes-ok'));
   if (r.partes && r.partes.lista.some((x) => x.status === 'pendente')) { if (!r.parte) $('#passo-ok h3').textContent = 'Quadra reservada!'; clearInterval(poll); poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); if (r.parte) n.parte = r.parte; $('#resumo-ok').innerHTML = r.parte ? resumoReserva({ ...n, partes: undefined }) : resumoReserva(n); renderPartes(n, $('#partes-ok'), !!r.parte); if (!n.partes.lista.some((x) => x.status === 'pendente')) { clearInterval(poll); $('#passo-ok h3').textContent = 'Tudo pago! Bom jogo 🎾'; } } catch {} }, 8000); }

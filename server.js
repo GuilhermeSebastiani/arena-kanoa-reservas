@@ -121,7 +121,7 @@ function partesPublicas(r) {
   const ps = Array.isArray(r.partes) ? r.partes : (() => { try { return JSON.parse(r.partes || 'null'); } catch { return null; } })();
   if (!Array.isArray(ps)) return undefined;
   return { prazo: ps[0] && ps[0].prazo || null, porPessoa: ps.find((x) => x.pessoas) ? L.round2(ps.find((x) => x.pessoas).valor / ps.find((x) => x.pessoas).pessoas) : null,
-    lista: ps.map((x, i) => ({ i, nome: x.nome, pessoas: x.pessoas, valor: x.valor, status: x.status, restante: !!x.restante, de: x.de || undefined, deI: x.deI || undefined,
+    lista: ps.map((x, i) => ({ i, nome: x.nome, pessoas: x.pessoas, valor: x.valor, status: x.status === 'isento' ? 'pago' : x.status, restante: !!x.restante, de: x.de || undefined, deI: x.deI || undefined,
       copia: x.restante && x.status === 'pendente' ? x.copia || null : undefined, qr: x.restante && x.status === 'pendente' ? x.qr || null : undefined })) };
 }
 const publica = (r) => ({
@@ -672,7 +672,7 @@ const lerPartes = (r) => { try { const a = JSON.parse(r.partes || 'null'); retur
 function textoGrupo(r, partes) {
   const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
   const linhas = [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):'];
-  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}: ${reais(x.valor)}${x.status === 'pago' ? ' ✅ pago' : x.status === 'isento' ? ' ✅ (dono)' : ` → ${BASE_PUB}/parte/${r.id}/${i}`}`); });
+  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}: ${reais(x.valor)}${quitada(x) ? ' ✅ pago' : ` → ${BASE_PUB}/parte/${r.id}/${i}`}`); });
   linhas.push(`👀 Quem já pagou: ${BASE_PUB}/acompanhar/${r.id}`);
   return linhas.join('\n');
 }
@@ -730,9 +730,9 @@ async function aplicarParte(id, i, pagoEm, quem, isento = false) {
       await db.run('UPDATE reservas SET partes = $1, status = $2, pago_em = $3 WHERE id = $4', [JSON.stringify(partes), livre ? 'confirmada' : 'conflito', agoraISO(), id]);
       avisos.avisarReserva(await db.get('SELECT * FROM reservas WHERE id = $1', [id]), livre ? 'pago' : 'conflito');
     } else if (todos) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE id = $2 AND status = 'pendente'", [agoraISO(), id]);
-    await registrar(id, quem || { nome: 'Mercado Pago' }, `${partes[i].nome} ${isento ? `não paga (dono da Arena): ${reais(partes[i].valor)} descontados` : `pagou ${reais(partes[i].valor)}`}${todos ? ' (todos pagaram)' : ''}${extra}`);
+    await registrar(id, quem || { nome: 'Mercado Pago' }, `${partes[i].nome} ${isento ? `marcado como pago pelo painel (dono, sem PIX): ${reais(partes[i].valor)}` : `pagou ${reais(partes[i].valor)}`}${todos ? ' (todos pagaram)' : ''}${extra}`);
     const faltam = partes.filter((x) => !quitada(x) && x.status !== 'transferida');
-    if (isento) { await db.run('UPDATE reservas SET valor = $1 WHERE id = $2', [L.round2(Number(r.valor) - partes[i].valor), id]); return; }
+    if (isento) return;
     avisos.enviar(`💰 *${partes[i].nome} pagou ${reais(partes[i].valor)}* ✅${extra}\n${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}\n${todos ? 'Todos pagaram! 🎉' : `Faltam: ${faltam.map((x) => `${x.nome} (${reais(x.valor)})`).join(', ')}`}`).catch(() => {});
   });
 }
@@ -766,7 +766,7 @@ async function publicaParte(id, i) {
   const vencido = !quitada(x) && (!x.copia || (x.expira && x.expira < agoraISO()));
   return { id: r.id, tipo: 'quadra', data: r.data, inicio: r.inicio, fim: r.fim, quadras: r.quadras, quadrasNum: r.quadras_num, valor: x.valor, valorPix: x.valor,
     parte: { i, nome: x.nome, pessoas: x.pessoas }, partes: partesPublicas(r), copia: quitada(x) ? undefined : x.copia, qr: quitada(x) ? undefined : x.qr,
-    isento: x.status === 'isento', expiraEm: x.expira || null, status: quitada(x) ? 'confirmada' : r.status === 'cancelada' ? 'cancelada' : vencido ? 'expirada' : 'pendente' };
+    expiraEm: x.expira || null, status: quitada(x) ? 'confirmada' : r.status === 'cancelada' ? 'cancelada' : vencido ? 'expirada' : 'pendente' };
 }
 // no dia seguinte ao jogo, avisa quem ainda não pagou (uma vez por dia, a partir das 9h)
 async function verificarPrazoPartes() {
