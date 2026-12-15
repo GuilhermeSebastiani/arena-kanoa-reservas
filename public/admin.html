@@ -270,7 +270,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
         <input type="hidden" id="fx-id">
         <div class="grid2">
           <div><label>Nome / grupo</label><input id="fx-nome" placeholder="Ex.: Guilherme"></div>
-          <div><label>Quadra</label><select id="fx-q"><option value="auto">1 quadra · automática (Quadra 1 se livre)</option><option value="1">Quadra 1</option><option value="2">Quadra 2</option><option value="1,2">As duas quadras</option></select></div>
+          <div><label>Quadra</label><select id="fx-q"><option value="1">Quadra 1</option><option value="2">Quadra 2</option><option value="1,2">As duas quadras</option></select></div>
         </div>
         <label>Dia(s) da semana</label>
         <div id="fx-dias" style="display:flex;gap:6px;flex-wrap:wrap"></div>
@@ -561,7 +561,8 @@ function itemFixo(f) {
   return `<div class="item ${off ? 'riscado' : ''}">
     <div class="hora">${f.inicio}–${f.fim}</div>
     <div class="info"><span class="tag t-fixo">Fixo</span><b>${esc(f.nome)}</b> · ${f.quadrasNum ? nomeQ(f.quadrasNum) : `${f.quadras} quadra${f.quadras>1?'s':''}`}${f.cedeAoEvento ? '<small>Não acontece: evento da arena neste dia</small>' : ''}${f.cancelado ? '<small>Cancelado neste dia</small>' : ''}</div>
-    <div class="acoes">${f.cedeAoEvento ? '' : `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-cancelar="${!f.cancelado}">${f.cancelado ? 'Reativar' : 'Cancelar neste dia'}</button>`}</div></div>`;
+    ${(f.liberadas || []).map((n) => `<small style="color:#14613F;font-weight:800">Quadra ${n} liberada neste dia</small>`).join('')}
+    <div class="acoes">${f.cedeAoEvento ? '' : `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-cancelar="${!f.cancelado}">${f.cancelado ? 'Reativar' : 'Cancelar neste dia'}</button>`}${!f.cedeAoEvento && !f.cancelado && f.quadras >= 2 ? [1, 2].map((n) => { const lib = (f.liberadas || []).includes(n); return `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-quadra="${n}" data-cancelar="${!lib}">${lib ? `Voltar Quadra ${n}` : `Liberar só Quadra ${n}`}</button>`; }).join('') : ''}</div></div>`;
 }
 function bindAcoes(depois = carregarAgenda) {
   document.querySelectorAll('[data-cp-url]').forEach((b) => b.onclick = () => { const l = `${location.origin}/${b.dataset.cpUrl}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Copiado!'; }, () => prompt('Link:', l)); });
@@ -585,7 +586,7 @@ function bindAcoes(depois = carregarAgenda) {
     depois();
   });
   document.querySelectorAll('[data-fixo]').forEach((b) => b.onclick = async () => {
-    await api('/admin/api/fixo', { method: 'POST', body: JSON.stringify({ data: b.dataset.data, fixoId: b.dataset.fixo, cancelar: b.dataset.cancelar === 'true' }) });
+    await api('/admin/api/fixo', { method: 'POST', body: JSON.stringify({ data: b.dataset.data, fixoId: b.dataset.fixo, cancelar: b.dataset.cancelar === 'true', quadra: b.dataset.quadra ? Number(b.dataset.quadra) : undefined }) });
     depois();
   });
 }
@@ -970,7 +971,7 @@ async function carregarFixos() {
   const qDe = {};
   try { const j = await api(`/admin/api/reservas?de=${hojeStr()}&ate=${addDias(hojeStr(), 7)}`); for (const x of j.fixos) { const k = `${x.fixoId}|${new Date(`${x.data}T12:00:00`).getDay()}`; if (!qDe[k] && x.quadrasNum) qDe[k] = x.quadrasNum; } } catch {}
   const quadrasDe = (f, d) => f.quadras >= 2 ? [1, 2] : f.quadra ? [Number(f.quadra)] : String(qDe[`${f.id}|${d}`] || '1').split(',').map(Number);
-  const cartao = (f, d, qs) => `<div class="fxc${qs.length > 1 ? ' duas' : ''}"><div class="h">${f.inicio}–${f.fim}</div><b>${esc(f.nome)}</b><small>${qs.length > 1 ? 'as duas quadras' : f.quadra ? 'quadra fixa' : 'auto'}</small>
+  const cartao = (f, d, qs) => `<div class="fxc${qs.length > 1 ? ' duas' : ''}"><div class="h">${f.inicio}–${f.fim}</div><b>${esc(f.nome)}</b>${qs.length > 1 ? '<small>as duas quadras</small>' : ''}
     <div class="acoes"><button class="b" data-fx-ed="${f.id}" title="Editar">✏️</button><button class="b dan" data-fx-rm="${f.id}" title="Remover">🗑️</button></div></div>`;
   $('#fx-lista').innerHTML = fixosAtuais.length ? `<div class="fx-cols" style="grid-template-columns:repeat(${ordem.length},minmax(0,1fr))">${ordem.map((d) => {
     // fixo automático: se a quadra dele bate em horário com outro já posto, vai para a outra quadra
@@ -992,7 +993,7 @@ async function carregarFixos() {
   });
   document.querySelectorAll('[data-fx-ed]').forEach((b) => b.onclick = () => {
     const f = fixosAtuais.find((x) => x.id === b.dataset.fxEd);
-    $('#fx-id').value = f.id; $('#fx-nome').value = f.nome; $('#fx-q').value = f.quadras >= 2 ? '1,2' : (f.quadra ? String(f.quadra) : 'auto'); $('#fx-ini').value = f.inicio; $('#fx-fim').value = f.fim;
+    $('#fx-id').value = f.id; $('#fx-nome').value = f.nome; $('#fx-q').value = f.quadras >= 2 ? '1,2' : (f.quadra ? String(f.quadra) : '1'); $('#fx-ini').value = f.inicio; $('#fx-fim').value = f.fim;
     document.querySelectorAll('#fx-dias input').forEach((i) => i.checked = f.dias.includes(Number(i.value)));
     $('#fx-titulo').textContent = `Editar fixo: ${f.nome}`; $('#fx-cancelar').hidden = false;
     $('#f-fixo').scrollIntoView({ behavior: 'smooth' });

@@ -944,8 +944,9 @@ async function fixosNoPeriodo(c, de, ate, reservas) {
     for (const f of c.fixos || []) {
       if (!f.dias.includes(w)) continue;
       const cancelado = (c.fixosCancelados || []).includes(`${d}|${f.id}`);
+      const liberadas = [1, 2].filter((n) => (c.fixosCancelados || []).includes(`${d}|${f.id}|q${n}`));
       const bl = oc.blocos.find((x) => x.origem === `fixo:${f.id}`);
-      out.push({ data: d, fixoId: f.id, nome: f.nome, inicio: f.inicio, fim: f.fim, quadras: f.quadras, quadrasNum: bl ? bl.courts.join(',') : (f.quadra ? String(f.quadra) : null), cancelado, cedeAoEvento: oc.quadrasBloqueadas && !cancelado });
+      out.push({ data: d, fixoId: f.id, nome: f.nome, inicio: f.inicio, fim: f.fim, quadras: f.quadras, quadrasNum: bl ? bl.courts.join(',') : (f.quadra ? String(f.quadra) : null), cancelado, liberadas, cedeAoEvento: oc.quadrasBloqueadas && !cancelado });
     }
   }
   return out;
@@ -1284,7 +1285,8 @@ async function rotear(req, res) {
     }
     if (M === 'POST' && p === '/admin/api/fixo') {
       const b = await lerJSON(req);
-      const chave = `${b.data}|${b.fixoId}`;
+      // quadra: 1 ou 2 = libera só aquela quadra do fixo nesse dia (fixo nas duas quadras)
+      const chave = `${b.data}|${b.fixoId}${[1, 2].includes(Number(b.quadra)) ? `|q${Number(b.quadra)}` : ''}`;
       const set = new Set(c.fixosCancelados || []);
       if (b.cancelar) set.add(chave); else set.delete(chave);
       await salvarCfg({ ...c, fixosCancelados: [...set].sort() });

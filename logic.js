@@ -150,9 +150,16 @@ function ocupacaoDoDia(cfg, data, reservas, agoraISO) {
     const w = diaSemana(data);
     for (const f of cfg.fixos || []) {
       if (!f.dias.includes(w)) continue;
-      if ((cfg.fixosCancelados || []).includes(`${data}|${f.id}`)) continue;
-      const q = Math.min(Number(f.quadras) || 1, cfg.totalQuadras);
-      const courts = q >= cfg.totalQuadras ? null : parseQuadras(f.quadra, q, cfg.totalQuadras);
+      const canc = cfg.fixosCancelados || [];
+      if (canc.includes(`${data}|${f.id}`)) continue;
+      let q = Math.min(Number(f.quadras) || 1, cfg.totalQuadras);
+      let courts = q >= cfg.totalQuadras ? null : parseQuadras(f.quadra, q, cfg.totalQuadras);
+      // fixo nas duas quadras com uma delas liberada só neste dia
+      if (q >= 2) {
+        const sobra = [1, 2].filter((n) => !canc.includes(`${data}|${f.id}|q${n}`));
+        if (!sobra.length) continue;
+        if (sobra.length === 1) { q = 1; courts = sobra; }
+      }
       blocos.push({ ini: toMin(f.inicio), fim: toMin(f.fim), q, courts, origem: `fixo:${f.id}`, nome: f.nome, esporte: f.esporte || 'beach' });
       fixosDoDia.push(f);
     }
