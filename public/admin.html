@@ -35,7 +35,7 @@ h2{font:800 14px var(--display);text-transform:uppercase;letter-spacing:.06em;co
 .item:first-of-type{border-top:0}
 .item .hora{font:800 15px var(--display);min-width:92px}
 .item .info small{color:var(--muted);display:block}
-.item .acoes{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.item .acoes{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:320px}
 .tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;margin-right:4px}
 .t-quadra{background:#FDE7E7;color:var(--red)}.t-evento{background:#E3ECFA;color:var(--sea)}.t-fixo{background:#EEE7DA;color:var(--muted)}.t-bloqueio{background:#333;color:#fff}
 .s-confirmada{background:#E3F4EA;color:var(--ok)}.s-pendente{background:#FFF1DE;color:#A35A00}.s-expirada,.s-cancelada{background:#EEE;color:#777}.s-conflito{background:#FDE7E7;color:var(--red)}
@@ -121,6 +121,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .fx-q{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}.fx-q>div{min-width:0}.fxc{min-width:0;overflow:hidden}.fxc small{font-size:11px}.fx-q>span{font-size:11px;font-weight:800;color:#B08B5B;text-transform:uppercase;text-align:center;margin-bottom:6px}
 .fxc.duas{border-color:#F3D9B8;background:#FDF3E7}
 .fxc{background:#FBF7F0;border:1px solid #EFE6D6;border-radius:12px;padding:10px;margin-bottom:8px}.fxc .h{font-weight:900;font-size:14px}.fxc b{display:block;margin-top:2px}.fxc small{display:block;color:#7A6B57;font-size:12px}.fxc .acoes{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.fxc .acoes{flex-wrap:nowrap!important;gap:4px!important}.fxc .acoes .b{padding:2px 6px;font-size:11px;line-height:1.4;min-width:0}.fxc{padding:8px}.fxc .h{font-size:13px}.fxc b{font-size:13px;word-break:break-word}
+.modal-fundo{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}.modal-fundo[hidden]{display:none}.modal{background:#fff;border-radius:18px;padding:18px;max-width:460px;width:100%;max-height:90vh;overflow:auto;position:relative}.modal h3{margin:0 0 6px}.modal .fecha{position:absolute;top:10px;right:10px;border:0;background:#F4EEE2;border-radius:99px;width:34px;height:34px;font-weight:900;cursor:pointer}.rm-horas{display:flex;flex-wrap:wrap;gap:6px}.rm-horas .b{padding:8px 12px;font-weight:800}
 .relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
 .resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
@@ -422,6 +423,41 @@ async function abrir() {
 }
 
 
+// ---------- remarcar ----------
+async function abrirRemarcar(r, depois) {
+  if (!r) return alert('Abra a reserva pela Agenda para remarcar.');
+  const dur = mins(r.fim) - mins(r.inicio); const nq = Number(r.quadras) || 1;
+  let m = $('#remarcar'); if (!m) { m = document.createElement('div'); m.id = 'remarcar'; m.className = 'modal-fundo'; document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal"><button class="fecha" type="button">✕</button><h3>Remarcar</h3>
+    <p class="vazio" style="margin:0 0 10px">${esc(r.resp || '')} · marcada para ${r.data.slice(8)}/${r.data.slice(5, 7)} às ${r.inicio} · ${dur / 60}h · ${nq} quadra${nq > 1 ? 's' : ''}. O valor pago continua o mesmo.</p>
+    <label>Novo dia</label><input type="date" id="rm-data" min="${hojeStr()}" value="${r.data}">
+    <label style="margin-top:10px">Horário livre para começar</label><div id="rm-horas" class="rm-horas">Carregando…</div><div class="msg" id="rm-msg"></div></div>`;
+  m.hidden = false; m.querySelector('.fecha').onclick = () => { m.hidden = true; };
+  m.onclick = (e) => { if (e.target === m) m.hidden = true; };
+  const carrega = async () => {
+    const data = $('#rm-data').value; const el = $('#rm-horas'); el.textContent = 'Carregando…';
+    let d; try { d = await api(`/admin/api/dia?data=${data}`); } catch (e) { el.textContent = e.message; return; }
+    const occ = {}; d.grade.forEach((l) => { occ[mins(l.hora)] = [l.q1, l.q2]; });
+    // no mesmo dia, o horário atual desta reserva conta como livre
+    const proprio = (t, q) => data === r.data && t >= mins(r.inicio) && t < mins(r.fim) && String(r.quadras_num || '').split(',').map(Number).includes(q);
+    const livres = (t) => [1, 2].filter((q) => occ[t] && (!occ[t][q - 1] || proprio(t, q)));
+    const passo = d.passo || 30; const ops = [];
+    for (const l of d.grade) { const t0 = mins(l.hora); let ok = true; for (let t = t0; t < t0 + dur; t += passo) { const lv = livres(t); if (!occ[t] || lv.length < nq) { ok = false; break; } } if (ok && !(data === r.data && l.hora === r.inicio)) ops.push(l.hora); }
+    el.innerHTML = ops.length ? ops.map((h) => `<button type="button" class="b" data-h="${h}">${h}</button>`).join('') : '<span class="vazio">Nenhum horário livre nesse dia para essa duração.</span>';
+    el.querySelectorAll('[data-h]').forEach((bt) => bt.onclick = async () => {
+      if (!confirm(`Remarcar para ${data.slice(8)}/${data.slice(5, 7)} às ${bt.dataset.h}?`)) return;
+      try {
+        const x = await api(`/admin/api/reservas/${r.id}`, { method: 'POST', body: JSON.stringify({ acao: 'remarcar', data, inicio: bt.dataset.h }) });
+        const tel = String(x.telefone || '').replace(/\D/g, ''); const n = tel.length === 10 || tel.length === 11 ? '55' + tel : tel;
+        const msg = `Olá, ${String(x.resp || '').split(' ')[0]}! Sua reserva na Arena Kanoa foi remarcada de ${x.de} para ${x.para}. Qualquer dúvida, é só chamar.`;
+        $('#rm-msg').className = 'msg ok'; $('#rm-msg').innerHTML = `Remarcado para ${esc(x.para)}.${n ? ` <a href="https://wa.me/${n}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Avisar no WhatsApp do cliente</a>` : ''}`;
+        el.innerHTML = ''; depois();
+      } catch (e) { $('#rm-msg').className = 'msg err'; $('#rm-msg').textContent = e.message; }
+    });
+  };
+  $('#rm-data').onchange = carrega; carrega();
+}
+
 // ---------- relatórios dos cartões da agenda ----------
 let relAberto = null;
 const nomeLocal = (r) => r.tipo === 'evento' ? (r.espaco === 'quiosque' ? 'Evento · Quiosque' : 'Evento · Arena toda') : r.tipo === 'bloqueio' ? 'Bloqueio' : `Quadra${r.quadras_num ? ' ' + String(r.quadras_num).replace(',', ' e ') : ''}`;
@@ -518,7 +554,7 @@ async function buscar() {
   if (t.length < 2) { $('#resumo').hidden = false; return carregarAgenda(); }
   const j = await api(`/admin/api/busca?q=${encodeURIComponent(t)}`);
   window.__lista = j.reservas; $('#resumo').hidden = true;
-  $('#lista').innerHTML = j.reservas.length ? `<div class="card dia"><h3>${j.reservas.length} encontrada${j.reservas.length > 1 ? 's' : ''}</h3>${j.reservas.map((r) => `<div class="achado"><small class="vazio">${fmtDia(r.data)}</small>${itemReserva(r)}</div>`).join('')}</div>` : '<p class="vazio">Nada encontrado.</p>';
+  window.__busca = j.reservas; $('#lista').innerHTML = j.reservas.length ? `<div class="card dia"><h3>${j.reservas.length} encontrada${j.reservas.length > 1 ? 's' : ''}</h3>${j.reservas.map((r) => `<div class="achado"><small class="vazio">${fmtDia(r.data)}</small>${itemReserva(r)}</div>`).join('')}</div>` : '<p class="vazio">Nada encontrado.</p>';
   bindAcoes(buscar);
 }
 $('#busca').oninput = () => { clearTimeout(buscaT); buscaT = setTimeout(buscar, 350); };
@@ -548,7 +584,11 @@ function itemReserva(r) {
   if (r.status === 'pendente' && r.mp_payment_id && r.mp_payment_id !== 'partes' && r.origem === 'admin') acoes.push(`<button class="b" data-link="${r.id}">Copiar link do PIX</button>`);
   if (r.status === 'pendente' && $('#aviso-teste').hidden === false && (r.origem === 'site' || r.mp_payment_id)) acoes.push(`<button class="b" data-acao="simular_pago" data-id="${r.id}">Simular PIX</button>`);
   if (!['cancelada'].includes(r.status) && r.tipo !== 'bloqueio') acoes.push(`<button class="b" data-editar-valor="${r.id}" data-valor="${r.valor}">Editar valor</button>`);
-  if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">Cancelar</button>`);
+  // paga pelo site no PIX: dá para remarcar ou cancelar devolvendo o valor (no fixo mensal, o valor só deste dia)
+  const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
+  if (['confirmada', 'pendente'].includes(r.status) && r.inicio && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b" data-remarcar="${r.id}">Remarcar</button>`);
+  if (devolve) acoes.push(`<button class="b dan" data-devolver="${r.id}" data-valor="${r.valor}">Cancelar e devolver ${brl(r.valor)}</button>`);
+  if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">${devolve ? 'Cancelar sem devolver' : 'Cancelar'}</button>`);
   return `<div class="item ${inativo ? 'riscado' : ''}">
     <div class="hora">${hora}</div>
     <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
@@ -585,6 +625,12 @@ function bindAcoes(depois = carregarAgenda) {
     await api(`/admin/api/reservas/${b.dataset.id}`, { method: 'POST', body: JSON.stringify({ acao: b.dataset.acao }) });
     depois();
   });
+  document.querySelectorAll('[data-devolver]').forEach((b) => b.onclick = async () => {
+    if (!confirm(`Cancelar esta reserva e devolver ${brl(Number(b.dataset.valor))} no PIX de quem pagou? O horário fica livre de novo.`)) return;
+    try { await api(`/admin/api/reservas/${b.dataset.devolver}`, { method: 'POST', body: JSON.stringify({ acao: 'devolver' }) }); alert('Feito: reserva cancelada e PIX devolvido. O dinheiro volta para quem pagou pelo Mercado Pago.'); } catch (e) { alert(e.message); }
+    depois();
+  });
+  document.querySelectorAll('[data-remarcar]').forEach((b) => b.onclick = () => abrirRemarcar((window.__lista || []).find((x) => x.id === b.dataset.remarcar) || (window.__busca || []).find((x) => x.id === b.dataset.remarcar), depois));
   document.querySelectorAll('[data-fixo]').forEach((b) => b.onclick = async () => {
     await api('/admin/api/fixo', { method: 'POST', body: JSON.stringify({ data: b.dataset.data, fixoId: b.dataset.fixo, cancelar: b.dataset.cancelar === 'true', quadra: b.dataset.quadra ? Number(b.dataset.quadra) : undefined }) });
     depois();

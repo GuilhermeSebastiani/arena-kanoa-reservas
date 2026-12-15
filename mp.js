@@ -102,4 +102,18 @@ function assinaturaValida(headers, dataId) {
   try { return crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(parts.v1)); } catch { return false; }
 }
 
-module.exports = { criarPix, consultar, assinaturaValida, modoTeste, modo, brCode };
+// devolve (reembolsa) parte ou todo o PIX: com amount = devolução parcial; sem amount = devolve tudo
+async function devolver(paymentId, valor, chave) {
+  if (modoTeste()) return { id: 'teste', status: 'approved', teste: true };
+  if (modo() !== 'mp' || !/^\d+$/.test(String(paymentId))) throw Object.assign(new Error('Esse pagamento não foi feito pelo Mercado Pago: devolva direto no banco.'), { status: 400 });
+  const r = await fetch(`${API}/v1/payments/${encodeURIComponent(paymentId)}/refunds`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${TOKEN()}`, 'Content-Type': 'application/json', 'X-Idempotency-Key': String(chave).slice(0, 60), 'X-Render-In-Process-Refunds': 'true' },
+    body: JSON.stringify(valor ? { amount: Number(valor) } : {}),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(`O Mercado Pago não aceitou a devolução (${j.message || j.error || 'HTTP ' + r.status}).`), { status: 502 });
+  return { id: String(j.id || ''), status: j.status || 'approved' };
+}
+
+module.exports = { criarPix, consultar, devolver, assinaturaValida, modoTeste, modo, brCode };

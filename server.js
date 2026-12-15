@@ -1261,6 +1261,37 @@ async function rotear(req, res) {
       if (!r) return erro(res, 404, 'Reserva não encontrada.');
       if (b.acao === 'parte_pago') { await aplicarParte(r.id, Number(b.parte), agoraISO(), eu); return send(res, 200, { ok: true }); }
       if (b.acao === 'cancelar') { await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [r.id]); await registrar(r.id, eu, 'cancelou'); }
+      else if (b.acao === 'devolver') {
+        // cancela este dia e devolve o valor dele no PIX (fixo mensal: devolve só o valor do dia)
+        if (r.status !== 'confirmada' || !r.mp_payment_id || r.mp_payment_id === 'partes' || r.origem !== 'site') return erro(res, 400, 'Só dá para devolver PIX de reserva paga pelo site.');
+        const valor = L.round2(Number(r.valor) || 0);
+        if (valor <= 0) return erro(res, 400, 'Essa reserva não tem valor para devolver.');
+        const dev = await mp.devolver(r.mp_payment_id, valor, `dev-${r.id}`);
+        await db.run("UPDATE reservas SET status = 'cancelada', obs = $1 WHERE id = $2", [[r.obs, `Cancelada e PIX de ${reais(valor)} devolvido${dev.teste ? ' (teste)' : ''}`].filter(Boolean).join(' | '), r.id]);
+        await registrar(r.id, eu, `cancelou e devolveu ${reais(valor)} no PIX${dev.teste ? ' (teste)' : ''}`);
+        avisos.enviar(`↩️ *PIX devolvido: ${reais(valor)}*\n${r.resp} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}\nHorário liberado. (por ${quemE(eu)})`).catch(() => {});
+        return send(res, 200, { ok: true, valor });
+      }
+      else if (b.acao === 'remarcar') {
+        // muda o dia/horário mantendo a duração e o número de quadras (o valor pago continua o mesmo)
+        if (!['confirmada', 'pendente'].includes(r.status) || !r.inicio) return erro(res, 400, 'Essa reserva não pode ser remarcada.');
+        const data = String(b.data || ''); const ini = String(b.inicio || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^\d{2}:\d{2}$/.test(ini)) return erro(res, 400, 'Escolha o novo dia e horário.');
+        const dur = L.toMin(r.fim) - L.toMin(r.inicio); const fim = L.toMin(ini) + dur;
+        const fimH = `${String(Math.floor(fim / 60)).padStart(2, '0')}:${String(fim % 60).padStart(2, '0')}`;
+        const novo = await exclusivo(async () => {
+          const outras = (await reservasEntre(data, data)).filter((x) => x.id !== r.id);
+          const oc = L.ocupacaoDoDia(c, data, outras, agoraISO());
+          const qs = oc.quadrasBloqueadas ? null : L.escolherQuadras(c, oc, L.toMin(ini), fim, Number(r.quadras) || 1);
+          if (!qs) return null;
+          await db.run('UPDATE reservas SET data = $1, inicio = $2, fim = $3, quadras_num = $4 WHERE id = $5', [data, ini, fimH, qs.join(','), r.id]);
+          return qs;
+        });
+        if (!novo) return erro(res, 409, 'Esse horário não está livre. Escolha outro.');
+        const de = `${r.data.slice(8)}/${r.data.slice(5, 7)} ${r.inicio}`; const para = `${data.slice(8)}/${data.slice(5, 7)} ${ini} (Quadra ${novo.join(' e ')})`;
+        await registrar(r.id, eu, `remarcou de ${de} para ${para}`);
+        return send(res, 200, { ok: true, de, para, telefone: r.telefone, resp: r.resp });
+      }
       else if (b.acao === 'confirmar') {
         await db.run("UPDATE reservas SET status = 'confirmada', pago_em = COALESCE(pago_em, $1) WHERE id = $2", [agoraISO(), r.id]);
         if (r.grupo) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = COALESCE(pago_em, $1) WHERE grupo = $2", [agoraISO(), r.grupo]);
