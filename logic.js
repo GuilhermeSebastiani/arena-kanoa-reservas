@@ -288,6 +288,7 @@ function cotarFixo(cfg, mes, itens, reservas, agoraISO) {
     const dia = Number(it.dia), quadras = Number(it.quadras) === 2 ? 2 : 1;
     const ini = toMin(it.inicio), fim = toMin(it.fim);
     if (!(dia >= 0 && dia <= 6)) throw new Error('Dia da semana inválido.');
+    if (dia === 0 || dia === 6) throw new Error('O fixo mensal é só de segunda a sexta. Sábado e domingo, reserve avulso.');
     if (!/^\d{2}:\d{2}$/.test(it.inicio || '') || !/^\d{2}:\d{2}$/.test(it.fim || '')) throw new Error('Horário inválido.');
     if (ini < toMin(cfg.abre) || fim > toMin(cfg.fecha) || fim - ini < 60 || fim - ini > 300 || ini % cfg.passoMin || fim % cfg.passoMin) throw new Error('Horário inválido: de 1h até 5h, entre ' + cfg.abre + ' e ' + cfg.fecha + '.');
     const horas = (fim - ini) / 60;

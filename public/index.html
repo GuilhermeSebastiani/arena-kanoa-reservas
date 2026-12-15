@@ -1098,7 +1098,7 @@ function renderFixo() {
     $('#fx-corpo').hidden = true; $('#bloco-dados').hidden = true; atualizaBarra(); return;
   }
   $('#fx-corpo').hidden = false;
-  $('#fx-info').innerHTML = `Garanta o <b>mesmo horário toda semana</b> pagando o mês adiantado: <b>${brl(st.cfg.valorHoraFixo)} por hora, por quadra</b> (avulso sai ${brl(vhHoje())}).`;
+  $('#fx-info').innerHTML = `Garanta o <b>mesmo horário toda semana</b> (de segunda a sexta) pagando o mês adiantado: <b>${brl(st.cfg.valorHoraFixo)} por hora, por quadra</b> (avulso sai ${brl(vhHoje())}).`;
   if (!st.fx.mes || !meses.includes(st.fx.mes)) st.fx.mes = meses[meses.length > 1 && Number(st.cfg.hoje.slice(8)) > 20 ? 1 : 0];
   if (!st.fx.itens.length) st.fx.itens.push({ dia: 2, inicio: '18:00', fim: '19:00', quadras: 1 });
   $('#fx-meses').innerHTML = meses.map((m) => { const [y, mm] = m.split('-').map(Number); return `<button type="button" class="chip" data-mes="${m}" aria-pressed="${m === st.fx.mes}">${MESES[mm - 1][0].toUpperCase() + MESES[mm - 1].slice(1)}${m === meses[0] ? ' (o que falta)' : ''}</button>`; }).join('');
@@ -1108,7 +1108,7 @@ function renderFixo() {
     const inis = horasOpc(st.cfg.abre, st.cfg.fecha).slice(0, -2);
     const fins = horasOpc(st.cfg.abre, st.cfg.fecha).filter((x) => x > it.inicio);
     return `<div class="fx-item" data-k="${k}">${st.fx.itens.length > 1 ? '<button type="button" class="rm" aria-label="Remover">×</button>' : ''}
-      <div class="lin"><div><label>Dia</label>${sel([1, 2, 3, 4, 5, 6, 0].map((d) => [d, NOMES_DIA[d]]), it.dia, 'f-dia')}</div>
+      <div class="lin"><div><label>Dia</label>${sel([1, 2, 3, 4, 5].map((d) => [d, NOMES_DIA[d]]), it.dia, 'f-dia')}</div>
       <div><label>Das</label>${sel(inis.map((h) => [h, h]), it.inicio, 'f-ini')}</div>
       <div><label>Até</label>${sel(fins.map((h) => [h, h]), it.fim, 'f-fim')}</div></div>
       <div class="qs">${[1, 2].map((q) => `<button type="button" class="chip f-q" data-q="${q}" aria-pressed="${q === it.quadras}">${q} quadra${q > 1 ? 's' : ''}</button>`).join('')}</div>
@@ -1123,7 +1123,7 @@ function renderFixo() {
     const rm = el.querySelector('.rm'); if (rm) rm.onclick = () => { st.fx.itens.splice(Number(el.dataset.k), 1); renderFixo(); };
   });
   $('#fx-add').hidden = st.fx.itens.length >= 7;
-  $('#fx-add').onclick = () => { const u = st.fx.itens[st.fx.itens.length - 1]; st.fx.itens.push({ dia: (u.dia + 2) % 7, inicio: u.inicio, fim: u.fim, quadras: u.quadras }); renderFixo(); };
+  $('#fx-add').onclick = () => { const u = st.fx.itens[st.fx.itens.length - 1]; st.fx.itens.push({ dia: u.dia >= 4 ? 1 : u.dia + 2, inicio: u.inicio, fim: u.fim, quadras: u.quadras }); renderFixo(); };
   cotar();
 }
 let cotT = null;
