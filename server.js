@@ -852,15 +852,20 @@ async function criarReservaAdmin(b, eu) {
     const pagantes = N - donos.length;
     const total = r.valor;
     r.valor = L.round2(porPessoa * pagantes);
-    r.obs = [`${N} jogador${N > 1 ? 'es' : ''} · ${reais(porPessoa)} por pessoa (total ${reais(total)})${donos.length ? ` · não pagam: ${donos.join(', ')}` : ''}`, r.obs].filter(Boolean).join(' | ');
+    r.obs = [`${N} jogador${N > 1 ? 'es' : ''} · ${reais(porPessoa)} por pessoa (total ${reais(total)})${donos.length ? ` · donos que jogam (sem PIX): ${donos.join(', ')}` : ''}`, r.obs].filter(Boolean).join(' | ');
     if (r.valor <= 0) pagamento = 'sem';
     // PIX separado por pagador (casal junto num PIX só, os outros cada um o seu)
     const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 60), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)) })).filter((x) => x.nome);
-    if (ps.length && ['total', 'receber'].includes(pagamento)) {
+    if (['total', 'receber'].includes(pagamento) && (ps.length || donos.length)) {
       const soma = ps.reduce((t, x) => t + x.pessoas, 0);
-      if (soma !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
-      r.partes = ps.map((x) => ({ nome: x.nome, pessoas: x.pessoas, valor: L.round2(porPessoa * x.pessoas), status: 'pendente' }));
-      r.valor = L.round2(r.partes.reduce((t, x) => t + x.valor, 0));
+      if (ps.length && soma !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
+      // sem pagadores separados: um PIX só para o restante, no nome do responsável
+      const pagam = ps.length ? ps : [{ nome: r.resp || 'Restante', pessoas: pagantes }];
+      r.partes = pagam.map((x) => ({ nome: x.nome, pessoas: x.pessoas, valor: L.round2(porPessoa * x.pessoas), status: 'pendente' }));
+      // donos que jogam entram na lista já como pagos (para a galera aparece "pago", aqui fica "isento")
+      const agora = agoraISO();
+      for (const d of donos) r.partes.push({ nome: d, pessoas: 1, valor: porPessoa, status: 'isento', pagoEm: agora, dono: d });
+      r.valor = L.round2(r.partes.filter((x) => x.status !== 'isento').reduce((t, x) => t + x.valor, 0));
     }
   }
   r.status = ['sinal', 'total', 'receber'].includes(pagamento) ? 'pendente' : 'confirmada';
@@ -887,7 +892,8 @@ async function criarReservaAdmin(b, eu) {
   if (r.partes) {
     await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(r.partes), r.id]);
     if (pagamento === 'total') r.partes = await gerarPixPartes(r.id);
-    r.links = pagamento === 'total' ? r.partes.map((x, i) => ({ nome: x.nome, pessoas: x.pessoas, valor: x.valor, link: `${BASE_PUB}/parte/${r.id}/${i}` })) : null;
+    r.links = pagamento === 'total' ? r.partes.map((x, i) => ({ nome: x.nome, pessoas: x.pessoas, valor: x.valor, dono: x.status === 'isento', link: `${BASE_PUB}/parte/${r.id}/${i}` })) : null;
+    r.acompanhar = `${BASE_PUB}/acompanhar/${r.id}`;
     r.mensagemGrupo = pagamento === 'total' ? textoGrupo(r, r.partes) : null;
     return r;
   }
@@ -1201,6 +1207,13 @@ async function rotear(req, res) {
       for (const d of [...new Set(rs.map((r) => r.data))]) for (const bl of L.ocupacaoDoDia(c, d, rs, agora).blocos) efetiva[bl.origem] = bl.courts.join(',');
       const lista = rs.map((r) => ({ ...r, pix_qr: undefined, quadras_num: r.quadras_num || efetiva[r.id] || null, status: r.status === 'pendente' && !L.ativa(r, agora) ? 'expirada' : r.status }));
       return send(res, 200, { reservas: lista, fixos: await fixosNoPeriodo(c, de, ate, rs), modoTeste: mp.modoTeste() });
+    }
+    // relatório "Recebido no PIX": o que foi pago de verdade (Mercado Pago) nos últimos N dias, pela data do pagamento
+    if (M === 'GET' && p === '/admin/api/recebidos') {
+      const dias = Math.max(1, Math.min(365, Number(q.dias) || 60));
+      const desde = new Date(Date.now() - dias * 864e5).toISOString();
+      const rs = await db.all("SELECT * FROM reservas WHERE pago_em IS NOT NULL AND pago_em >= $1 AND valor_pix > 0 AND status <> 'cancelada' ORDER BY pago_em DESC", [desde]);
+      return send(res, 200, { dias, reservas: rs.map((r) => ({ id: r.id, tipo: r.tipo, data: r.data, inicio: r.inicio, fim: r.fim, espaco: r.espaco, quadras_num: r.quadras_num, resp: r.resp, origem: r.origem, valor: r.valor, valor_pix: r.valor_pix, pago_em: r.pago_em, status: r.status })) });
     }
     if (M === 'POST' && p === '/admin/api/reservas') {
       const nova = await criarReservaAdmin(await lerJSON(req), eu);

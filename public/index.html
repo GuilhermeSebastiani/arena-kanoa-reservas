@@ -1311,7 +1311,7 @@ function resumoReserva(r) {
   const quando = r.tipo === 'evento' && r.fixo && r.fixo.datas.length > 1 ? `<div><b>${r.fixo.datas.map((x) => fmtData(x.data)).join('<br>')}</b></div>` : `<div><b>${fmtData(r.data)}</b></div>`;
   const oque = r.tipo === 'quadra' ? `<div>${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : `${r.quadras} quadra${r.quadras>1?'s':''}`} · ${r.inicio} às ${r.fim}</div>` : `<div>Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'}</div>`;
   if (r.parte) return quando + oque + `<div>${escH(r.parte.nome)}${r.parte.pessoas > 1 ? ` (${r.parte.pessoas} pessoas)` : ''}: <b>${brl(r.valorPix)}</b></div>`;
-  if (r.partes) return quando + oque + `<div>Total ${brl(r.valor)} · dividido entre a galera</div>`;
+  if (r.partes) { const tot = Math.round(r.partes.lista.filter((x) => !x.restante).reduce((t, x) => t + Number(x.valor || 0), 0) * 100) / 100; return quando + oque + `<div>Total ${brl(Math.max(tot, Number(r.valor) || 0))} · dividido entre a galera</div>`; }
   if (r.saldo) return quando + oque + `<div>Restante do evento: <b>${brl(r.valorPix)}</b> (total ${brl(r.valor)})</div>`;
   const val = r.valorPix < r.valor ? `<div>Sinal: <b>${brl(r.valorPix)}</b> · restante ${brl(r.valor - r.valorPix)} no dia</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : `<div>Valor: <b>${brl(r.valor)}</b></div>`;
   return quando + oque + val;

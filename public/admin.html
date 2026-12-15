@@ -114,6 +114,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .ngrade button.sel{background:#F46A18;color:#fff;border-color:#F46A18}
 .ngrade button.ini{background:#F9A66C;color:#fff}
 .chips-donos{display:flex;gap:8px;flex-wrap:wrap}
+.eu-joga{background:#FDF3E7;border:2px solid #F3D9B8;border-radius:14px;padding:10px 12px;margin:4px 0 8px;font-weight:800}.eu-joga .chips-donos{margin-top:8px}
+.relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
+.resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
 .chips-donos button[aria-pressed="true"]{border-color:#1E8A5F;background:#E3F4EC;color:#14613F}
 .conta{margin-top:8px;font-size:14px;background:#FBF6EC;border-radius:12px;padding:10px 12px}
@@ -146,9 +149,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 <div class="wrap">
   <nav>
     <button data-aba="nova" aria-pressed="true">Nova reserva</button>
-    <button data-aba="agenda">Agenda</button>
-    <button data-aba="cal">Calendário</button>
     <button data-aba="fixos">Fixos</button>
+    <button data-aba="cal">Calendário</button>
+    <button data-aba="agenda">Agenda</button>
     <button data-aba="config">Configurações</button>
     <button data-aba="usu">Usuários</button>
   </nav>
@@ -158,6 +161,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   <section id="aba-agenda" hidden>
     <div class="busca"><input id="busca" type="search" placeholder="🔎 Procurar reserva por nome, telefone ou pagador (inclui as antigas)"></div>
     <div class="resumo" id="resumo"></div>
+    <div class="card relat" id="relat" hidden></div>
     <div id="lista"></div>
   </section>
 
@@ -208,6 +212,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
         </div>
         <div id="n-quem-box" hidden>
           <label>Quem vai jogar?</label>
+          <div class="eu-joga" id="n-eu-joga" hidden><span id="n-eu-perg"></span>
+            <div class="chips-donos"><button type="button" data-eu="sim" aria-pressed="true">Sim, vou jogar</button><button type="button" data-eu="nao" aria-pressed="false">Não, é para outra pessoa</button></div></div>
+          <small class="vazio" style="display:block;margin:6px 0">Donos marcados aqui não pagam: aparecem como pagos para a galera e o PIX sai só do restante.</small>
           <div class="chips-donos" id="n-donos"></div>
           <div class="grid2" style="margin-top:8px">
             <div><label>Quantas pessoas vão jogar</label><input type="number" id="n-jog" min="1" max="40" inputmode="numeric" placeholder="ex: 6"></div>
@@ -387,7 +394,50 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
 let souDono = false;
 async function abrir() {
   $('#tela-login').hidden = true;
-  try { const eu = await api('/admin/api/eu'); souDono = !!eu.dono; document.querySelectorAll('.so-dono').forEach((x) => x.hidden = !souDono); $('#eu-nome').textContent = eu.nome; $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); carregaDia(); $('#app').hidden = false; } catch (e) { if (e.message !== 'login') alert(e.message); }
+  try { const eu = await api('/admin/api/eu'); souDono = !!eu.dono; document.querySelectorAll('.so-dono').forEach((x) => x.hidden = !souDono); $('#eu-nome').textContent = eu.nome; preparaEu(eu.nome); $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); carregaDia(); $('#app').hidden = false; } catch (e) { if (e.message !== 'login') alert(e.message); }
+}
+
+
+// ---------- relatórios dos cartões da agenda ----------
+let relAberto = null;
+const nomeLocal = (r) => r.tipo === 'evento' ? (r.espaco === 'quiosque' ? 'Evento · Quiosque' : 'Evento · Arena toda') : r.tipo === 'bloqueio' ? 'Bloqueio' : `Quadra${r.quadras_num ? ' ' + String(r.quadras_num).replace(',', ' e ') : ''}`;
+const diaCurto = (d) => `${d.slice(8)}/${d.slice(5, 7)}`;
+const semDia = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+const SITUA = { confirmada: 'confirmada', pendente: 'pendente', conflito: '⚠️ conflito' };
+function faltaPagar(r) {
+  let ps = null; try { ps = typeof r.partes === 'string' ? JSON.parse(r.partes) : r.partes; } catch {}
+  if (Array.isArray(ps)) { const f = ps.filter((x) => x.status === 'pendente' && !x.restante || x.restante && x.status === 'pendente'); return f.reduce((t, x) => t + Number(x.valor || 0), 0); }
+  return Math.max(0, Number(r.valor || 0) - Number(r.valor_pix || 0));
+}
+function relatorio(k) {
+  relAberto = k;
+  document.querySelectorAll('[data-rel]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.rel === k));
+  const el = $('#relat'); if (!k) { el.hidden = true; return; }
+  const R = window.__rel || {}; let tit = '', cab = '', lin = [], tot = '';
+  const quando = (r) => `${semDia(r.data)} ${diaCurto(r.data)}${r.inicio ? ` · ${r.inicio}–${r.fim}` : ''}`;
+  if (k === 'semana') {
+    const it = [...R.semana.n7.map((r) => ({ d: r.data, h: r.inicio || '', html: `<td>${quando(r)}</td><td>${esc(r.resp || '—')}</td><td>${nomeLocal(r)}</td><td>${SITUA[r.status] || r.status}</td><td class="v">${brl(r.valor)}</td>` })),
+      ...R.semana.fx7.map((f) => ({ d: f.data, h: f.inicio, html: `<td>${semDia(f.data)} ${diaCurto(f.data)} · ${f.inicio}–${f.fim}</td><td>${esc(f.nome)}</td><td>Fixo · Quadra ${f.quadrasNum ? String(f.quadrasNum).replace(',', ' e ') : ''}</td><td>fixo</td><td class="v">—</td>` }))].sort((a, b) => (a.d + a.h).localeCompare(b.d + b.h));
+    tit = 'Próximos 7 dias'; cab = '<th>Quando</th><th>Quem</th><th>O quê</th><th>Situação</th><th class="v">Valor</th>'; lin = it.map((x) => x.html);
+    tot = `${R.semana.n7.length} reserva${R.semana.n7.length === 1 ? '' : 's'} · ${R.semana.fx7.length} fixo${R.semana.fx7.length === 1 ? '' : 's'} · reservas somam ${brl(R.semana.n7.reduce((t, r) => t + Number(r.valor || 0), 0))}`;
+  } else if (k === 'eventos') {
+    tit = 'Eventos nos próximos 60 dias'; cab = '<th>Quando</th><th>Quem</th><th>Espaço</th><th>Situação</th><th class="v">Valor</th><th class="v">Falta</th>';
+    lin = R.eventos.map((r) => `<td>${quando(r)}</td><td>${esc(r.resp || '—')}${r.telefone ? `<br><small class="vazio">${esc(r.telefone)}</small>` : ''}</td><td>${nomeLocal(r).replace('Evento · ', '')}</td><td>${SITUA[r.status] || r.status}</td><td class="v">${brl(r.valor)}</td><td class="v">${brl(faltaPagar(r))}</td>`);
+    tot = `Total ${brl(R.eventos.reduce((t, r) => t + Number(r.valor || 0), 0))} · falta receber ${brl(R.eventos.reduce((t, r) => t + faltaPagar(r), 0))}`;
+  } else if (k === 'pend') {
+    const COB = { total: 'PIX gerado', sinal: 'PIX do sinal', receber: 'a receber (PIX 24h antes)' };
+    tit = 'Pendentes (PIX ou a receber)'; cab = '<th>Quando</th><th>Quem</th><th>O quê</th><th>Cobrança</th><th class="v">Falta</th>';
+    lin = R.pend.map((r) => `<td>${quando(r)}</td><td>${esc(r.resp || '—')}${r.telefone ? `<br><small class="vazio">${esc(r.telefone)}</small>` : ''}</td><td>${nomeLocal(r)}</td><td>${r.origem === 'site' ? 'site · aguardando PIX' : COB[r.cobranca] || 'aguardando'}</td><td class="v">${brl(faltaPagar(r))}</td>`);
+    tot = `Falta receber ${brl(R.pend.reduce((t, r) => t + faltaPagar(r), 0))}`;
+  } else if (k === 'receb') {
+    const rs = R.receb; tit = 'Recebido no PIX · últimos 60 dias';
+    if (!rs) { el.innerHTML = '<button class="fecha" type="button">Fechar ✕</button><h3>Carregando…</h3>'; el.hidden = false; el.querySelector('.fecha').onclick = () => relatorio(null); return; }
+    cab = '<th>Pago em</th><th>Quem</th><th>Reserva</th><th>Por onde</th><th class="v">Recebido</th>';
+    lin = rs.map((r) => `<td>${new Date(r.pago_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(r.resp || '—')}</td><td>${nomeLocal(r)} · ${diaCurto(r.data)}${r.inicio ? ' ' + r.inicio : ''}</td><td>${r.origem === 'site' ? 'site' : 'painel'}</td><td class="v">${brl(r.valor_pix)}</td>`);
+    tot = `Total recebido: ${brl(rs.reduce((t, r) => t + Number(r.valor_pix || 0), 0))}`;
+  }
+  el.innerHTML = `<button class="fecha" type="button">Fechar ✕</button><h3>${tit}</h3>${lin.length ? `<div style="overflow-x:auto"><table><thead><tr>${cab}</tr></thead><tbody>${lin.map((l) => `<tr>${l}</tr>`).join('')}</tbody></table></div><div class="tot">${tot}</div>` : '<p class="vazio">Nada por aqui.</p>'}`;
+  el.hidden = false; el.querySelector('.fecha').onclick = () => relatorio(null);
 }
 
 // ---------- agenda ----------
@@ -399,11 +449,18 @@ async function carregarAgenda() {
   const ativas = j.reservas.filter((r) => ['confirmada','pendente','conflito'].includes(r.status));
   const semana = addDias(de, 7);
   const n7 = ativas.filter((r) => r.data < semana);
+  const fx7 = j.fixos.filter((f) => !f.cancelado && f.data < semana);
+  const pend = ativas.filter((r) => r.status === 'pendente');
+  const evs = ativas.filter((r) => r.tipo === 'evento');
+  window.__rel = { semana: { n7, fx7 }, eventos: evs, pend };
   $('#resumo').innerHTML = `
-    <div class="card"><small class="vazio">Próximos 7 dias</small><b>${n7.length}</b><small class="vazio">reservas</small></div>
-    <div class="card"><small class="vazio">Eventos (60 dias)</small><b>${ativas.filter((r)=>r.tipo==='evento').length}</b></div>
-    <div class="card"><small class="vazio">Pendentes (PIX ou a receber)</small><b>${ativas.filter((r)=>r.status==='pendente').length}</b></div>
-    <div class="card"><small class="vazio">Recebido pelo site (60 dias)</small><b>${brl(j.reservas.filter((r)=>r.status==='confirmada'&&r.origem==='site').reduce((s,r)=>s+Number(r.valor_pix||0),0))}</b></div>`;
+    <button type="button" class="card" data-rel="semana"><small class="vazio">Próximos 7 dias</small><b>${n7.length + fx7.length}</b><small class="vazio">reservas e fixos</small><span class="ver">ver relatório ›</span></button>
+    <button type="button" class="card" data-rel="eventos"><small class="vazio">Eventos (60 dias)</small><b>${evs.length}</b><span class="ver">ver relatório ›</span></button>
+    <button type="button" class="card" data-rel="pend"><small class="vazio">Pendentes (PIX ou a receber)</small><b>${pend.length}</b><span class="ver">ver relatório ›</span></button>
+    <button type="button" class="card" data-rel="receb"><small class="vazio">Recebido no PIX (últimos 60 dias)</small><b id="rel-receb">…</b><span class="ver">ver relatório ›</span></button>`;
+  api('/admin/api/recebidos?dias=60').then((x) => { window.__rel.receb = x.reservas; const el = $('#rel-receb'); if (el) el.textContent = brl(x.reservas.reduce((t, r) => t + Number(r.valor_pix || 0), 0)); if (relAberto === 'receb') relatorio('receb'); }).catch(() => { const el = $('#rel-receb'); if (el) el.textContent = '—'; });
+  document.querySelectorAll('[data-rel]').forEach((b) => b.onclick = () => relatorio(relAberto === b.dataset.rel ? null : b.dataset.rel));
+  if (relAberto) relatorio(relAberto);
   const dias = {};
   for (const r of j.reservas) (dias[r.data] ||= { r: [], f: [] }).r.push(r);
   for (const f of j.fixos) (dias[f.data] ||= { r: [], f: [] }).f.push(f);
@@ -557,7 +614,7 @@ const DONOS = ['Guilherme', 'Jussara', 'Juliana', 'Tiago'];
 const nv = { alvo: 'tudo', esp: 'arena', dia: null, ini: null, fim: null, quadras: [], donos: [] };
 const OPC = {
   evento: [['pago', 'Paga (direto no MP ou já recebida)'], ['sinal', 'Gerar PIX do sinal (20%)'], ['total', 'Gerar PIX de 100%'], ['receber', 'A receber · segura a data (PIX sai 24h antes)']],
-  quadra: [['pago', 'Paga (direto no MP ou já recebida)'], ['total', 'Gerar PIX agora'], ['receber', 'A receber · segura o horário (PIX sai 24h antes)']],
+  quadra: [['total', 'Gerar PIX agora'], ['pago', 'Paga (direto no MP ou já recebida)'], ['receber', 'A receber · segura o horário (PIX sai 24h antes)']],
   bloqueioQ: [['sem', 'Sem pagamento (uso nosso)'], ['total', 'Gerar PIX agora']],
   bloqueioA: [['sem', 'Sem pagamento (uso nosso)']],
 };
@@ -566,7 +623,17 @@ const brl2 = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', 
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const mins = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };
 $('#n-donos').innerHTML = DONOS.map((n) => `<button type="button" data-dono="${n}" aria-pressed="false">${n}</button>`).join('');
-document.querySelectorAll('[data-dono]').forEach((b) => b.onclick = () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); nv.donos = [...document.querySelectorAll('[data-dono][aria-pressed="true"]')].map((x) => x.dataset.dono); conta(); });
+const marcaDono = (n, on) => { const b = document.querySelector(`[data-dono="${n}"]`); if (b) b.setAttribute('aria-pressed', on); nv.donos = [...document.querySelectorAll('[data-dono][aria-pressed="true"]')].map((x) => x.dataset.dono); };
+document.querySelectorAll('[data-dono]').forEach((b) => b.onclick = () => { marcaDono(b.dataset.dono, b.getAttribute('aria-pressed') !== 'true'); euJoga(); conta(); });
+// quem está logado: se for um dos donos, já vem marcado como jogando (com a pergunta para trocar)
+let meuDono = null;
+function euJoga() { if (!meuDono) return; const on = nv.donos.includes(meuDono); document.querySelectorAll('[data-eu]').forEach((x) => x.setAttribute('aria-pressed', (x.dataset.eu === 'sim') === on)); }
+function preparaEu(nome) {
+  meuDono = DONOS.find((d) => String(nome || '').trim().split(/\s+/)[0].toLowerCase() === d.toLowerCase()) || null;
+  $('#n-eu-joga').hidden = !meuDono; if (!meuDono) return;
+  $('#n-eu-perg').textContent = `${meuDono}, você vai jogar?`; marcaDono(meuDono, true); euJoga(); conta();
+}
+document.querySelectorAll('[data-eu]').forEach((b) => b.onclick = () => { marcaDono(meuDono, b.dataset.eu === 'sim'); euJoga(); conta(); });
 document.querySelectorAll('[data-alvo]').forEach((b) => b.onclick = () => { nv.alvo = b.dataset.alvo; document.querySelectorAll('[data-alvo]').forEach((x) => x.setAttribute('aria-pressed', x === b)); ajustaForm(); });
 document.querySelectorAll('[data-esp]').forEach((b) => b.onclick = () => { nv.esp = b.dataset.esp; document.querySelectorAll('[data-esp]').forEach((x) => x.setAttribute('aria-pressed', x === b)); horasPadrao(); conta(); });
 const deQuadra = () => { const t = $('#n-tipo').value; return t === 'quadra' || (t === 'bloqueio' && nv.alvo === 'quadras'); };
@@ -582,9 +649,9 @@ function horasPadrao() {
   if (t === 'evento') $('#n-valor-dica').textContent = `vazio = tabela (${brl2(nv.esp === 'quiosque' ? d.precoQuiosque : d.precoArena)})`;
   else $('#n-valor-dica').textContent = 'vazio = preço da tabela';
 }
-function opcoes() {
+function opcoes(reset) {
   const t = $('#n-tipo').value; const k = t === 'bloqueio' ? (nv.alvo === 'quadras' ? 'bloqueioQ' : 'bloqueioA') : t;
-  const atual = $('#n-pag').value;
+  const atual = reset ? '' : $('#n-pag').value;
   $('#n-pag').innerHTML = OPC[k].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   if (OPC[k].some(([v]) => v === atual)) $('#n-pag').value = atual;
   dicaPag();
@@ -654,7 +721,7 @@ function conta() {
   if (!N) { el.innerHTML = `Valor: <b>${brl2(total)}</b>. Informe quantas pessoas vão jogar para descontar a parte de quem não paga.`; return; }
   const donos = nv.donos.slice(0, N); const por = Math.round(total / N * 100) / 100; const pag = N - donos.length; const cobra = Math.round(por * pag * 100) / 100;
   sitPagadores(por, pag);
-  el.innerHTML = `${brl2(total)} ÷ ${N} = <b>${brl2(por)}</b> por pessoa${donos.length ? ` · ${donos.join(' e ')} não paga${donos.length > 1 ? 'm' : ''}` : ''}<br>${pag > 0 ? `PIX de <b>${brl2(cobra)}</b> (${pag} pessoa${pag > 1 ? 's' : ''})` : 'Ninguém paga: fica sem cobrança.'}`;
+  el.innerHTML = `${brl2(total)} ÷ ${N} = <b>${brl2(por)}</b> por pessoa${donos.length ? ` · ${donos.join(' e ')} já conta${donos.length > 1 ? 'm' : ''} como pago${donos.length > 1 ? 's' : ''} (dono${donos.length > 1 ? 's' : ''})` : ''}<br>${pag > 0 ? `PIX de <b>${brl2(cobra)}</b> (${pag} pessoa${pag > 1 ? 's' : ''})` : 'Ninguém paga: fica sem cobrança.'}`;
 }
 // pagadores: cada linha vira um PIX (nome + quantas pessoas esse PIX cobre)
 function linhaPg(nome = '', pessoas = 1) {
@@ -684,7 +751,7 @@ function sitPagadores(por, pag) {
   el.innerHTML = soma === pag ? `✅ ${lista}` : `<span style="color:#B3261E;font-weight:800">Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pag} pagando.</span><br>${lista}`;
 }
 $('#n-jog').oninput = conta; $('#n-valor').oninput = conta;
-$('#n-tipo').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; ajustaForm(); };
+$('#n-tipo').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; opcoes(true); ajustaForm(); };
 $('#n-data').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; carregaDia(); };
 ajustaForm(); carregaDia();
 function linkPix(r) {
@@ -728,7 +795,7 @@ $('#f-nova').onsubmit = async (e) => {
   } catch (er) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = er.message; }
 };
 function linksPartes(r) {
-  $('#n-link').innerHTML = `<b>PIX de cada pagador gerados.</b><ul class="partes-lista">${r.links.map((x) => `<li>${esc(x.nome)}: <b>${brl2(x.valor)}</b> <button type="button" data-cp="${x.link}">Copiar link</button></li>`).join('')}</ul><div class="bts"><button type="button" id="n-copiar-grupo">Copiar mensagem para o grupo</button></div>`;
+  $('#n-link').innerHTML = `<b>PIX gerado${r.links.filter((x) => !x.dono).length > 1 ? 's' : ''}.</b><ul class="partes-lista">${r.links.map((x) => x.dono ? `<li class="ok">✅ ${esc(x.nome)}: ${brl2(x.valor)} · pago (dono, sem PIX)</li>` : `<li>${esc(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: <b>${brl2(x.valor)}</b> <button type="button" data-cp="${x.link}">Copiar link</button></li>`).join('')}</ul><div class="bts"><button type="button" id="n-copiar-grupo">Copiar mensagem para o grupo</button>${r.acompanhar ? `<button type="button" data-cp="${r.acompanhar}">Copiar link de quem já pagou</button>` : ''}</div>`;
   $('#n-link').hidden = false;
   $('#n-link').querySelectorAll('[data-cp]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.cp).then(() => b.textContent = 'Copiado!'));
   $('#n-copiar-grupo').onclick = () => navigator.clipboard.writeText(r.mensagemGrupo).then(() => $('#n-copiar-grupo').textContent = 'Mensagem copiada! Cole no grupo');
@@ -738,6 +805,7 @@ function limpaNova(data) {
   ['#n-valor', '#n-resp', '#n-tel', '#n-obs', '#n-obs2', '#n-jog'].forEach((k) => $(k).value = '');
   $('#n-fixo').checked = false; nv.ini = null; nv.fim = null; nv.quadras = []; nv.donos = [];
   document.querySelectorAll('[data-dono]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  if (meuDono) { marcaDono(meuDono, true); euJoga(); }
   $('#n-data').value = data; carregaDia();
 }
 
