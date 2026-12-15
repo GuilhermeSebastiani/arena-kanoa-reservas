@@ -1146,7 +1146,7 @@ function mesesPainel() { const h = L.agoraLocal().data; let [y, m] = h.split('-'
 async function cotarFixoPainel(c, mes, itens) {
   if (!mesesPainel().includes(mes)) throw Object.assign(new Error('Escolha o mês atual ou um dos próximos 2.'), { status: 400 });
   const rs = await reservasEntre(`${mes}-01`, `${mes}-31`);
-  try { return L.cotarFixo(c, mes, itens, rs, agoraISO(), { qualquerDia: true }); } catch (e) { throw Object.assign(e, { status: 400 }); }
+  try { return L.cotarFixo(c, mes, itens, rs, agoraISO()); } catch (e) { throw Object.assign(e, { status: 400 }); }
 }
 async function criarFixoAdmin(b, eu) {
   const c = await cfg();

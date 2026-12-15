@@ -292,7 +292,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
       <div id="fx-lista"></div></div>
     <div class="card" id="fm">
       <h2 style="margin-top:0">📅 Novo fixo mensal</h2>
-      <p class="vazio" style="margin-top:0">Reserva o mês inteiro e gera o PIX (um só ou dividido com a galera), igual ao fixo do site. Pode ser qualquer dia da semana.</p>
+      <p class="vazio" style="margin-top:0">Reserva o mês inteiro e gera o PIX (um só ou dividido com a galera), igual ao fixo do site. Só de segunda a sexta (sábado e domingo é avulso).</p>
       <div class="grid2"><div><label>Mês</label><select id="fm-mes"></select></div><div></div></div>
       <label>Dias e horários</label><div id="fm-itens"></div>
       <button type="button" class="b" id="fm-add" style="margin-top:6px">+ outro dia da semana</button>
@@ -1273,7 +1273,7 @@ const fm = { itens: [{ dia: 1, inicio: '18:00', fim: '19:00', q: '1' }], donos: 
 const NOMES_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const horasOpt = (v, ini) => { let h = ''; for (let t = 7 * 60 + (ini ? 0 : 30); t <= (ini ? 22 * 60 + 30 : 23 * 60); t += 30) { const x = `${String(Math.floor(t / 60)).padStart(2, '0')}:${t % 60 ? '30' : '00'}`; h += `<option ${x === v ? 'selected' : ''}>${x}</option>`; } return h; };
 function fmItens() {
-  $('#fm-itens').innerHTML = fm.itens.map((it, i) => `<div class="fm-it"><select data-k="dia" data-i="${i}">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}" ${d === it.dia ? 'selected' : ''}>${NOMES_DIA[d]}</option>`).join('')}</select>
+  $('#fm-itens').innerHTML = fm.itens.map((it, i) => `<div class="fm-it"><select data-k="dia" data-i="${i}">${[1, 2, 3, 4, 5].map((d) => `<option value="${d}" ${d === it.dia ? 'selected' : ''}>${NOMES_DIA[d]}</option>`).join('')}</select>
     <select data-k="inicio" data-i="${i}">${horasOpt(it.inicio, true)}</select><span>às</span><select data-k="fim" data-i="${i}">${horasOpt(it.fim, false)}</select>
     <select data-k="q" data-i="${i}">${[['1', 'Quadra 1'], ['2', 'Quadra 2'], ['1,2', 'As duas']].map(([v, l]) => `<option value="${v}" ${v === it.q ? 'selected' : ''}>${l}</option>`).join('')}</select>${i ? `<button type="button" class="b dan" data-rm="${i}">✕</button>` : ''}</div>`).join('');
   $('#fm-itens').querySelectorAll('select').forEach((x) => x.onchange = () => { const it = fm.itens[x.dataset.i]; it[x.dataset.k] = x.dataset.k === 'dia' ? Number(x.value) : x.value; fmCotar(); });
@@ -1312,7 +1312,7 @@ async function abrirFixoMensal() {
   fmItens(); fmCotar();
 }
 $('#fm-mes').onchange = fmCotar;
-$('#fm-add').onclick = () => { const u = fm.itens[fm.itens.length - 1]; fm.itens.push({ ...u, dia: u.dia >= 5 ? 1 : u.dia + 2 }); fmItens(); fmCotar(); };
+$('#fm-add').onclick = () => { const u = fm.itens[fm.itens.length - 1]; fm.itens.push({ ...u, dia: u.dia >= 4 ? 1 : u.dia + 2 }); fmItens(); fmCotar(); };
 $('#fm-pag').onchange = fmDiv;
 $('#fm-div').onchange = () => { if ($('#fm-div').checked && !fm.pgs.length) fm.pgs.push([$('#fm-resp').value.trim()]); fmDiv(); };
 $('#fm-pg-mais').onclick = () => { fm.pgs.push(['']); fmDiv(); const ins = $('#fm-pgs').querySelectorAll('.ex-nome'); if (ins.length) ins[ins.length - 1].focus(); };
