@@ -116,11 +116,20 @@ async function reservasEntre(de, ate) {
   return db.all('SELECT * FROM reservas WHERE data >= $1 AND data <= $2 ORDER BY data, inicio', [de, ate]);
 }
 
+// partes do PIX dividido que o site pode mostrar (sem dados de pagamento de terceiros além do link)
+function partesPublicas(r) {
+  const ps = Array.isArray(r.partes) ? r.partes : (() => { try { return JSON.parse(r.partes || 'null'); } catch { return null; } })();
+  if (!Array.isArray(ps)) return undefined;
+  return { prazo: ps[0] && ps[0].prazo || null, porPessoa: ps.find((x) => x.pessoas) ? L.round2(ps.find((x) => x.pessoas).valor / ps.find((x) => x.pessoas).pessoas) : null,
+    lista: ps.map((x, i) => ({ i, nome: x.nome, pessoas: x.pessoas, valor: x.valor, status: x.status, restante: !!x.restante, de: x.de || undefined, deI: x.deI || undefined,
+      copia: x.restante && x.status === 'pendente' ? x.copia || null : undefined, qr: x.restante && x.status === 'pendente' ? x.qr || null : undefined })) };
+}
 const publica = (r) => ({
   id: r.id, tipo: r.tipo, data: r.data, inicio: r.inicio, fim: r.fim, quadras: r.quadras, quadrasNum: r.quadras_num, espaco: r.espaco,
   resp: r.resp, esporte: r.esporte || undefined, valor: r.valor, valorPix: r.valor_pix, status: r.status, expiraEm: r.expira_em, pagoEm: r.pago_em,
   copia: r.status === 'pendente' ? r.pix_copia : undefined,
   qr: r.status === 'pendente' ? r.pix_qr : undefined,
+  partes: r.partes ? partesPublicas(r) : undefined,
 });
 
 // ---------- pagamento ----------
@@ -529,6 +538,19 @@ async function criarReservaSite(body, ip) {
       r.esporte = esporte;
       r.quadras_num = qs.join(',');
       r.valor_pix = r.valor;
+      // dividir o pagamento: cada pagador (quem reservou primeiro) recebe o seu PIX
+      if (body.dividir && typeof body.dividir === 'object') {
+        const N = Math.floor(Number(body.dividir.jogadores) || 0);
+        if (N < 2 || N > 20) throw Object.assign(new Error('Para dividir, informe de 2 a 20 jogadores.'), { status: 400 });
+        const ps = (Array.isArray(body.dividir.partes) ? body.dividir.partes : []).slice(0, 20).map((x, k) => ({ nome: (k === 0 ? nome : String(x.nome || '').trim()).slice(0, 60), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)) }));
+        if (ps.length < 2 || ps.some((x) => x.nome.length < 2)) throw Object.assign(new Error('Coloque o nome de cada pagador.'), { status: 400 });
+        const soma = ps.reduce((t, x) => t + x.pessoas, 0);
+        if (soma !== N) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${N} jogando. Confira.`), { status: 400 });
+        const por = L.round2(r.valor / N);
+        r.partes = ps.map((x) => ({ nome: x.nome, pessoas: x.pessoas, valor: L.round2(por * x.pessoas), status: 'pendente' }));
+        r.valor = L.round2(r.partes.reduce((t, x) => t + x.valor, 0)); r.valor_pix = 0;
+        r.obs = `Dividido entre ${N} jogadores · ${reais(por)} por pessoa`;
+      }
     } else {
       const espaco = body.espaco === 'quiosque' ? 'quiosque' : 'arena';
       if (!L.eventoDisponivel(c, data, espaco, doDia, agora)) throw Object.assign(new Error('Essa data não está mais disponível para evento.'), { status: 409 });
@@ -544,7 +566,7 @@ async function criarReservaSite(body, ip) {
       ? `Arena Kanoa - ${r.quadras} quadra(s) ${d}/${m} ${r.inicio}-${r.fim}`
       : `Arena Kanoa - evento (${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}) ${d}/${m}/${y}${r.valor_pix < r.valor ? ' - sinal' : ''}`;
 
-    const pix = await mp.criarPix({
+    const pix = r.partes ? { id: 'partes', copia: null, qrBase64: null, teste: mp.modoTeste() } : await mp.criarPix({
       reservaId: r.id, valor: r.valor_pix, descricao: desc, nome,
       email: email || process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br',
       expiraEm: expira,
@@ -561,6 +583,11 @@ async function criarReservaSite(body, ip) {
       [r.id, r.tipo, r.data, r.inicio || null, r.fim || null, r.quadras || 0, r.espaco || null, r.resp, r.telefone, r.email || null,
         r.valor, r.valor_pix, r.status, r.origem, r.mp_payment_id, r.pix_copia || null, r.pix_qr || null, r.expira_em, r.obs || null, r.criado, r.quadras_num || null, r.esporte || null],
     );
+    if (r.partes) {
+      await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(r.partes), r.id]);
+      r.partes = await gerarPixPartesSemTrava(r.id);
+      return { ...publica(r), copia: r.partes[0].copia || null, qr: r.partes[0].qr || null, valorPix: r.partes[0].valor, teste: pix.teste };
+    }
     if (mp.modo() === 'manual') avisos.avisarReserva(r, 'aguardando');
     return { ...publica(r), teste: pix.teste };
   });
@@ -648,17 +675,19 @@ function textoGrupo(r, partes) {
   return linhas.join('\n');
 }
 // gera (ou refaz, se venceu) o PIX de cada parte que ainda não foi paga
-async function gerarPixPartes(id, soVencidos = false) {
-  return exclusivo(async () => {
+async function gerarPixPartes(id, soVencidos = false) { return exclusivo(() => gerarPixPartesSemTrava(id, soVencidos)); }
+async function gerarPixPartesSemTrava(id, soVencidos = false) {
+  {
     const r = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
     const partes = lerPartes(r) || [];
     const agora = agoraISO();
     for (let i = 0; i < partes.length; i++) {
       const x = partes[i];
-      if (x.status === 'pago') continue;
+      if (x.status === 'pago' || x.status === 'transferida') continue;
       if (x.pixId && (soVencidos ? x.expira > agora : true) && !(x.expira <= agora)) continue;
       const v = (Number(x.v) || 0) + 1;
-      const ate = new Date(Date.now() + 7 * 864e5);
+      // pelo site: o PIX de cada um vale até o horário do jogo (no máx. 24h); pelo painel: 7 dias
+      const ate = r.origem === 'site' ? new Date(Math.max(Date.now() + 35 * 60e3, Math.min(Date.now() + 864e5, inicioDe(r)))) : new Date(Date.now() + 7 * 864e5);
       try {
         const pix = await mp.criarPix({ reservaId: `parte-${r.id}-${i}-${v}`, valor: x.valor, descricao: `Arena Kanoa - quadra ${r.data.slice(8)}/${r.data.slice(5, 7)} - ${x.nome}`, nome: x.nome,
           email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: ate, notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
@@ -667,22 +696,57 @@ async function gerarPixPartes(id, soVencidos = false) {
     }
     await db.run('UPDATE reservas SET partes = $1, mp_payment_id = COALESCE(mp_payment_id, $2) WHERE id = $3', [JSON.stringify(partes), 'partes', id]);
     return partes;
-  });
+  }
 }
 async function aplicarParte(id, i, pagoEm, quem) {
   return exclusivo(async () => {
     const r = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
     const partes = r && lerPartes(r);
     if (!partes || !partes[i] || partes[i].status === 'pago') return;
+    const atrasado = partes[i].status === 'transferida';
     Object.assign(partes[i], { status: 'pago', pagoEm: pagoEm || agoraISO(), copia: null, qr: null });
-    const todos = partes.every((x) => x.status === 'pago');
+    // amigo pagou depois que a parte dele passou para quem reservou: diminui o restante (ou avisa se o restante já foi pago)
+    let extra = '';
+    if (atrasado) {
+      const k = partes.findIndex((x) => x.restante);
+      if (k >= 0 && partes[k].status !== 'pago') {
+        partes[k].valor = L.round2(partes[k].valor - partes[i].valor);
+        if (partes[k].valor <= 0.009) Object.assign(partes[k], { status: 'pago', valor: 0, copia: null, qr: null, pixId: null });
+        else Object.assign(partes[k], { pixId: null, copia: null, qr: null, expira: null });
+        extra = ' (pagou depois do prazo: o restante de quem reservou diminuiu)';
+      } else if (k >= 0) extra = ` ⚠️ pagou depois do prazo e o restante já tinha sido pago: devolver ${reais(partes[i].valor)}`;
+    }
+    const todos = partes.every((x) => x.status === 'pago' || x.status === 'transferida');
     const pagoTotal = L.round2(partes.filter((x) => x.status === 'pago').reduce((t, x) => t + x.valor, 0));
     await db.run('UPDATE reservas SET partes = $1, valor_pix = $2 WHERE id = $3', [JSON.stringify(partes), pagoTotal, id]);
-    if (todos) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE id = $2 AND status = 'pendente'", [agoraISO(), id]);
-    await registrar(id, quem || { nome: 'Mercado Pago' }, `${partes[i].nome} pagou ${reais(partes[i].valor)}${todos ? ' (todos pagaram)' : ''}`);
-    const faltam = partes.filter((x) => x.status !== 'pago');
-    avisos.enviar(`💰 *${partes[i].nome} pagou ${reais(partes[i].valor)}* ✅\n${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}\n${todos ? 'Todos pagaram! 🎉' : `Faltam: ${faltam.map((x) => `${x.nome} (${reais(x.valor)})`).join(', ')}`}`).catch(() => {});
+    if (r.origem === 'site' && r.status === 'pendente') {
+      // site: a quadra fica reservada no primeiro PIX; a galera tem 1h (ou até o jogo) para pagar o resto
+      let livre = L.ativa(r, agoraISO());
+      if (!livre) { const c = await cfg(); const outras = (await reservasEntre(r.data, r.data)).filter((x) => x.id !== r.id); const oc = L.ocupacaoDoDia(c, r.data, outras, agoraISO()); livre = !!L.escolherQuadras(c, oc, L.toMin(r.inicio), L.toMin(r.fim), r.quadras); }
+      const prazo = new Date(Math.min(Date.now() + 3600e3, Math.max(Date.now() + 10 * 60e3, inicioDe(r)))).toISOString();
+      partes[0].prazo = prazo;
+      await db.run('UPDATE reservas SET partes = $1, status = $2, pago_em = $3 WHERE id = $4', [JSON.stringify(partes), livre ? 'confirmada' : 'conflito', agoraISO(), id]);
+      avisos.avisarReserva(await db.get('SELECT * FROM reservas WHERE id = $1', [id]), livre ? 'pago' : 'conflito');
+    } else if (todos) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE id = $2 AND status = 'pendente'", [agoraISO(), id]);
+    await registrar(id, quem || { nome: 'Mercado Pago' }, `${partes[i].nome} pagou ${reais(partes[i].valor)}${todos ? ' (todos pagaram)' : ''}${extra}`);
+    const faltam = partes.filter((x) => x.status !== 'pago' && x.status !== 'transferida');
+    avisos.enviar(`💰 *${partes[i].nome} pagou ${reais(partes[i].valor)}* ✅${extra}\n${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}\n${todos ? 'Todos pagaram! 🎉' : `Faltam: ${faltam.map((x) => `${x.nome} (${reais(x.valor)})`).join(', ')}`}`).catch(() => {});
   });
+}
+// confere no Mercado Pago as partes ainda não pagas (quando a tela de quem reservou pergunta)
+async function checarPartes(r) {
+  if (mp.modo() !== 'mp') return r;
+  const partes = lerPartes(r) || [];
+  let mudou = false;
+  for (let i = 0; i < partes.length; i++) {
+    const x = partes[i];
+    if (x.status === 'pago' || !x.pixId) continue;
+    if (x.checado && Date.now() - Date.parse(x.checado) < 8000) continue;
+    x.checado = agoraISO(); mudou = true;
+    try { const pg = await mp.consultar(x.pixId); if (pg && pg.status === 'approved') { await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(partes), r.id]); mudou = false; await aplicarParte(r.id, i, pg.pagoEm); return checarPartes(await db.get('SELECT * FROM reservas WHERE id = $1', [r.id])); } } catch {}
+  }
+  if (mudou) await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(partes), r.id]);
+  return await db.get('SELECT * FROM reservas WHERE id = $1', [r.id]);
 }
 async function publicaParte(id, i) {
   const r = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
@@ -702,13 +766,34 @@ async function publicaParte(id, i) {
     expiraEm: x.expira || null, status: x.status === 'pago' ? 'confirmada' : r.status === 'cancelada' ? 'cancelada' : vencido ? 'expirada' : 'pendente' };
 }
 // no dia seguinte ao jogo, avisa quem ainda não pagou (uma vez por dia, a partir das 9h)
+async function verificarPrazoPartes() {
+  const agora = agoraISO();
+  const rs = await db.all("SELECT * FROM reservas WHERE origem = 'site' AND partes IS NOT NULL AND status = 'confirmada'");
+  for (const r0 of rs) {
+    await exclusivo(async () => {
+      const r = await db.get('SELECT * FROM reservas WHERE id = $1', [r0.id]);
+      const partes = lerPartes(r); if (!partes || !partes[0].prazo || partes[0].prazo > agora || partes.some((x) => x.restante)) return;
+      const faltam = partes.map((x, i) => ({ x, i })).filter(({ x }) => x.status !== 'pago');
+      if (!faltam.length) return;
+      const soma = L.round2(faltam.reduce((t, { x }) => t + x.valor, 0));
+      faltam.forEach(({ x }) => Object.assign(x, { status: 'transferida', copia: null, qr: null }));
+      partes.push({ nome: `${String(r.resp || 'Quem reservou').split(' ')[0]} (restante)`, pessoas: 0, valor: soma, status: 'pendente', restante: true, de: faltam.map(({ x }) => x.nome), deI: faltam.map(({ i }) => i) });
+      await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(partes), r.id]);
+      const novas = await gerarPixPartesSemTrava(r.id);
+      const k = novas.length - 1;
+      await registrar(r.id, { nome: 'Sistema' }, `prazo de 1h acabou: faltavam ${reais(soma)} (${faltam.map(({ x }) => x.nome).join(', ')}); virou um PIX só para quem reservou`);
+      avisos.enviar([`⚠️ *Reserva dividida: faltam ${reais(soma)}*`, `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`,
+        `${r.resp} · ${r.telefone}`, `Não pagaram em 1h: ${faltam.map(({ x }) => `${x.nome} (${reais(x.valor)})`).join(', ')}`, `O restante apareceu na tela de quem reservou. Link: ${BASE_PUB}/parte/${r.id}/${k}`].join('\n')).catch(() => {});
+    });
+  }
+}
 async function lembrarPartes() {
   const a = L.agoraLocal();
   if (a.min < 9 * 60) return;
-  const rs = await db.all("SELECT * FROM reservas WHERE partes IS NOT NULL AND status = 'pendente' AND data < $1", [a.data]);
+  const rs = await db.all("SELECT * FROM reservas WHERE partes IS NOT NULL AND status IN ('pendente', 'confirmada') AND data < $1", [a.data]);
   for (const r of rs) {
     const partes = lerPartes(r); if (!partes) continue;
-    const devendo = partes.filter((x) => x.status !== 'pago');
+    const devendo = partes.filter((x) => x.status !== 'pago' && x.status !== 'transferida');
     if (!devendo.length || partes.some((x) => x.lembrado === a.data)) continue;
     const novas = await gerarPixPartes(r.id, true);
     novas.forEach((x) => { if (x.status !== 'pago') x.lembrado = a.data; });
@@ -732,6 +817,7 @@ async function verificarCobrancas() {
     avisos.enviar(avisos.textoCobranca(r, Number(r.valor), `${BASE_PUB}/pagar/${r.id}`)).catch(() => {});
     console.log(`[cobrança] ${r.id}: PIX de ${r.valor} gerado`);
   }
+  await verificarPrazoPartes();
   await lembrarPartes();
 }
 async function criarReservaAdmin(b, eu) {
@@ -925,8 +1011,10 @@ async function rotear(req, res) {
     let r = await db.get('SELECT * FROM reservas WHERE id = $1', [m[1]]);
     if (!r) return erro(res, 404, 'Reserva não encontrada.');
     r = await checarNoMP(r);
+    if (r.partes) r = await checarPartes(r);
     if (r.status === 'pendente' && !L.ativa(r, agoraISO())) r = { ...r, status: 'expirada' };
     const out = await publicaFixo(r);
+    if (out.partes) { const ps = lerPartes(r) || []; out.minhaParte = ps[0] && ps[0].status === 'pendente' ? { copia: ps[0].copia || null, qr: ps[0].qr || null, valor: ps[0].valor } : null; if (r.status === 'pendente') { out.copia = ps[0] && ps[0].copia; out.qr = ps[0] && ps[0].qr; out.valorPix = ps[0] && ps[0].valor; } }
     out.resp = String(r.resp || '').trim().split(/\s+/)[0] || undefined; // só o primeiro nome (mensagem do WhatsApp)
     return send(res, 200, out);
   }

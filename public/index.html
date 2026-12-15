@@ -304,6 +304,26 @@ textarea{min-height:90px;resize:vertical}
 .btn:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 11px 24px rgba(199,81,18,.24);filter:saturate(1.05)}
 .btn:disabled{opacity:.58;cursor:wait;box-shadow:none}
 #btn-pix{width:100%;font-size:15px}
+.dv-chk{display:flex!important;gap:10px;align-items:flex-start;background:#FDF3E7;border:2px solid #F3D9B8;border-radius:14px;padding:12px;margin:14px 0 4px;cursor:pointer}
+.dv-chk input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:#F46A18}
+.dv-chk small{display:block;font-weight:500;color:#746653;font-size:12px}
+.dv-pg{display:grid;grid-template-columns:1fr 112px 34px;gap:6px;margin-top:6px;align-items:center}
+.dv-pg input,.dv-pg select{margin:0!important}
+.dv-pg .voce{padding:12px;border-radius:12px;background:#F4EEE2;font-weight:700;font-size:14px}
+.dv-pg button{border:0;background:#FBE3E1;color:#B3261E;border-radius:10px;height:40px;font-weight:900}
+.dv-mais{margin-top:8px;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:9px 12px;font-weight:800;width:100%}
+.dv-sit{font-size:13px;margin:8px 0}
+.partes{text-align:left;background:#FBF6EC;border-radius:16px;padding:14px;margin:12px 0}
+.partes h4{margin:0 0 6px;font-size:15px}
+.partes ul{list-style:none;margin:0;padding:0}
+.partes li{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #EEE3CF;font-size:14px}
+.partes li:last-child{border-bottom:0}
+.partes li .pago{color:#14613F;font-weight:800}.partes li .pend{color:#9A4A10;font-weight:800}.partes li .tr{color:#8a7f70;text-decoration:line-through}
+.partes li button,.partes .grupo{border:1px solid #E5D8BF;background:#fff;border-radius:99px;padding:5px 10px;font-size:12px;font-weight:800;white-space:nowrap}
+.partes .grupo{display:block;width:100%;margin-top:10px;padding:10px;background:#1E8A5F;color:#fff;border:0;font-size:14px}
+.partes .restante{margin-top:12px;background:#FDE7D8;border-radius:14px;padding:12px;text-align:center}
+.partes .restante img,.partes .restante .qrr{margin:8px auto;display:block}
+.partes .minha{display:block;margin-top:10px;text-align:center;background:#F46A18;color:#fff;border-radius:99px;padding:10px;font-weight:800;text-decoration:none}
 .btn.sec{background:#F1E8DC;color:#4D3E2F;border:1px solid #E0D2BF;box-shadow:none}
 .btn.sec:hover:not(:disabled){background:#E9DDCD;box-shadow:0 7px 16px rgba(45,32,19,.08)}
 .erro{border-radius:12px;background:#FFF0EE;border:1px solid #F1C5BF;color:#9B2820;padding:12px;font-size:13px}
@@ -515,6 +535,18 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
       <input id="nome" autocomplete="name" maxlength="80">
       <label for="tel">Telefone com DDD <span>(obrigatório)</span></label>
       <input id="tel" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="(67) 99999-9999">
+      <div id="dividir-box" hidden>
+        <label class="dv-chk"><input type="checkbox" id="dv-on"> <span><b>Dividir o pagamento com a galera</b> 💸<small>cada um recebe o seu link de PIX</small></span></label>
+        <div id="dv-campos" hidden>
+          <label for="dv-n">Quantas pessoas vão jogar</label>
+          <input id="dv-n" type="number" min="2" max="20" inputmode="numeric" placeholder="ex: 4">
+          <label>Quem paga <span>(cada linha é um PIX · casal pode pagar junto)</span></label>
+          <div id="dv-lista"></div>
+          <button type="button" class="dv-mais" id="dv-mais">+ Adicionar pagador</button>
+          <div class="dv-sit" id="dv-sit"></div>
+          <div class="nota">Quem reserva é responsável pelo valor total. O horário fica segurado por 30 minutos até o primeiro PIX; depois que alguém paga, a quadra é sua e a galera tem 1 hora para pagar. O que faltar aparece para você pagar.</div>
+        </div>
+      </div>
       <div class="resumo" id="resumo"></div>
       <div class="erro" id="erro" hidden></div>
       <button class="btn" id="btn-pix" type="button">Gerar PIX</button>
@@ -532,6 +564,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
       <div class="codigo" id="codigo"></div>
       <button class="btn" id="btn-copiar" type="button">Copiar código PIX</button>
       <div class="status"><span class="dot"></span><span id="status-txt">Aguardando pagamento…</span></div>
+      <div class="partes" id="partes-pix" hidden></div>
       <div class="resumo" id="resumo-pix" style="text-align:left"></div>
       <button class="btn sec" id="btn-simular" type="button" hidden>Simular pagamento (teste)</button>
       <div class="contatos" id="contatos-pix"></div>
@@ -542,6 +575,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
     <div class="card okbox">
       <div class="big">✅</div>
       <h3>Reserva confirmada!</h3>
+      <div class="partes" id="partes-ok" hidden></div>
       <div class="resumo" id="resumo-ok" style="text-align:left"></div>
       <div class="contatos" id="contatos-ok"></div>
       <button class="btn sec" type="button" onclick="novaReserva()">Fazer outra reserva</button>
@@ -1160,10 +1194,61 @@ function linhasResumo() {
   return { html: `${quando}<div>Evento · ${nome}</div><div class="total">${brl(e.valor)}</div>${escolha}${sinal ? (total ? `<div class="nota">Você paga o valor total agora e o evento já fica quitado.</div>` : `<div class="nota">Agora você paga o sinal de <b>${brl(e.sinal)}</b> para garantir a data. O restante (${brl(e.valor - e.sinal)}) é pago até o dia do evento: 24 horas antes, a gente te manda o link do PIX.</div>`) + `<div class="nota nota-sinal">Como a data fica reservada só para você, o ${total ? 'valor' : 'sinal'} não é devolvido em caso de cancelamento.</div>` : ''}`, pix: total ? e.valor : e.sinal };
 }
 function renderResumo() {
+  $('#dividir-box').hidden = !(st.tipo === 'quadra' && !modoFixo());
   const r = linhasResumo();
   $('#resumo').innerHTML = r.html + `<div class="nota">O horário fica segurado por ${st.cfg.holdMin} minutos enquanto você paga.</div>`;
-  $('#btn-pix').textContent = `Gerar PIX de ${brl(r.pix)}`;
+  $('#btn-pix').textContent = dvAtivo() ? 'Gerar o PIX de cada um' : `Gerar PIX de ${brl(r.pix)}`;
   document.querySelectorAll('[data-pg]').forEach((b) => b.onclick = () => { st.pagarTotal = b.dataset.pg === 'total'; renderResumo(); atualizaBarra(); });
+}
+
+// ---------- dividir o pagamento ----------
+function dvLinha(nome = '', pessoas = 1, voce = false) {
+  const d = document.createElement('div'); d.className = 'dv-pg';
+  d.innerHTML = `${voce ? '<div class="voce" id="dv-voce">Você</div>' : `<input placeholder="ex: Jean e Carlene" maxlength="60" value="${escH(nome)}">`}<select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select>${voce ? '<span></span>' : '<button type="button" aria-label="Tirar">✕</button>'}`;
+  const inp = voce ? null : d.querySelector('input'); const sel = d.querySelector('select');
+  if (inp) inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && !sel.dataset.mexeu) sel.value = String(Math.min(6, inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length)); dvConta(); };
+  sel.onchange = () => { sel.dataset.mexeu = '1'; dvConta(); };
+  if (!voce) d.querySelector('button').onclick = () => { d.remove(); dvConta(); };
+  $('#dv-lista').appendChild(d); return d;
+}
+function dvPagadores() { return [...document.querySelectorAll('#dv-lista .dv-pg')].map((d, k) => ({ nome: k === 0 ? $('#nome').value.trim() : d.querySelector('input').value.trim(), pessoas: Number(d.querySelector('select').value) })); }
+function dvAtivo() { return !$('#dividir-box').hidden && $('#dv-on').checked; }
+function dvConta() {
+  const el = $('#dv-sit'); if (!dvAtivo()) { el.innerHTML = ''; renderResumo(); return; }
+  if ($('#dv-voce')) $('#dv-voce').textContent = $('#nome').value.trim() ? `Você (${$('#nome').value.trim().split(' ')[0]})` : 'Você';
+  const total = preco(st.quadras, st.dur); const N = Number($('#dv-n').value) || 0; const ps = dvPagadores();
+  if (N < 2) { el.innerHTML = 'Informe quantas pessoas vão jogar.'; renderResumo(); return; }
+  const por = Math.round(total / N * 100) / 100; const soma = ps.reduce((t, x) => t + x.pessoas, 0);
+  const lista = ps.map((x, k) => `${k === 0 ? 'Você' : escH(x.nome || '?')}: <b>${brl(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ');
+  el.innerHTML = `${brl(total)} ÷ ${N} = <b>${brl(por)}</b> por pessoa<br>${soma === N ? '✅ ' : `<span style="color:#B3261E;font-weight:800">Os pagadores somam ${soma}, mas são ${N} jogando.</span><br>`}${lista}`;
+  renderResumo();
+}
+$('#dv-on').onchange = () => { $('#dv-campos').hidden = !$('#dv-on').checked; if ($('#dv-on').checked && !$('#dv-lista').children.length) { dvLinha('', 1, true); dvLinha(); } dvConta(); };
+$('#dv-n').oninput = dvConta; $('#nome').addEventListener('input', () => { if (dvAtivo()) dvConta(); });
+$('#dv-mais').onclick = () => { dvLinha().querySelector('input').focus(); dvConta(); };
+function msgGrupoSite(r) {
+  const p = r.partes; const onde = `${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : 'Quadra'} · ${fmtData(r.data)} · ${r.inicio} às ${r.fim}`;
+  return [`🎾 ${onde}`, `${brl(p.porPessoa)} por pessoa · PIX de cada um (toque no link para pagar):`, ...p.lista.filter((x) => !x.restante).map((x) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${x.i}`}`)].join('\n');
+}
+function renderPartes(r, el) {
+  const p = r.partes; if (!p) { el.hidden = true; el.innerHTML = ''; return; }
+  const prazo = p.prazo ? new Date(p.prazo).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
+  const rest = p.lista.find((x) => x.restante && x.status === 'pendente');
+  const pend = p.lista.filter((x) => !x.restante && x.status === 'pendente');
+  let h = `<h4>Pagamento dividido · ${brl(p.porPessoa)} por pessoa</h4><ul>${p.lista.filter((x) => !x.restante).map((x) => `<li><span class="${x.status === 'pago' ? 'pago' : x.status === 'transferida' ? 'tr' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'transferida' ? '↪' : '⏳'} ${x.i === 0 ? 'Você' : escH(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status === 'pendente' && x.i > 0 ? `<button type="button" data-cpl="${x.i}">Copiar link</button>` : ''}</li>`).join('')}</ul>`;
+  if (pend.length && !rest) h += `<button type="button" class="grupo" id="cp-grupo">Copiar mensagem para o grupo</button>`;
+  if (r.status === 'confirmada' && pend.length && prazo) h += `<div class="nota" style="margin-top:8px">A quadra já é sua! A galera tem até as <b>${prazo}</b> para pagar. Depois disso, o que faltar aparece aqui para você.</div>`;
+  if (r.status === 'confirmada' && p.lista[0].status === 'pendente') h += `<a class="minha" href="/parte/${r.id}/0">Pagar a minha parte (${brl(p.lista[0].valor)})</a>`;
+  const amigos = rest ? (rest.deI || []).filter((i) => i > 0).map((i) => p.lista[i].nome) : [];
+  const comMinha = rest && (rest.deI || []).includes(0);
+  if (rest) h += `<div class="restante"><b>Faltam ${brl(rest.valor)}${amigos.length ? ' dos seus amigos' : ''}</b><br><small>${amigos.length ? `${amigos.map(escH).join(', ')} não pagaram a tempo.` : ''}${comMinha ? ' Inclui a sua parte.' : ''} Como responsável, pague o restante aqui:</small>${rest.qr ? `<img src="data:image/png;base64,${rest.qr}" width="200" height="200" alt="QR Code do PIX">` : '<div class="qrr" id="qr-rest"></div>'}<button type="button" class="btn" id="cp-rest" style="width:100%">Copiar código PIX</button></div>`;
+  el.innerHTML = h; el.hidden = false;
+  el.querySelectorAll('[data-cpl]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(`${location.origin}/parte/${r.id}/${b.dataset.cpl}`).then(() => b.textContent = 'Copiado!'));
+  if ($('#cp-grupo')) $('#cp-grupo').onclick = () => navigator.clipboard.writeText(msgGrupoSite(r)).then(() => $('#cp-grupo').textContent = 'Mensagem copiada! Cole no grupo');
+  if (rest) {
+    if (!rest.qr && rest.copia && window.QRCode) { try { new QRCode(el.querySelector('#qr-rest'), { text: rest.copia, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M }); } catch {} }
+    el.querySelector('#cp-rest').onclick = () => navigator.clipboard.writeText(rest.copia || '').then(() => el.querySelector('#cp-rest').textContent = 'Código copiado ✓');
+  }
 }
 
 $('#btn-pix').onclick = async () => {
@@ -1171,7 +1256,7 @@ $('#btn-pix').onclick = async () => {
   err.hidden = true;
   const body = { tipo: st.tipo, data: st.data, nome: $('#nome').value.trim(), telefone: $('#tel').value.trim(), email: '' };
   if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens });
-  else if (st.tipo === 'quadra') Object.assign(body, { esporte: st.esporte, confirmaEsporte: !!st.esOk, dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null });
+  else if (st.tipo === 'quadra') Object.assign(body, { esporte: st.esporte, confirmaEsporte: !!st.esOk, dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null }, dvAtivo() ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
   else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim(), pagarTotal: !!st.pagarTotal });
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }
   if (body.telefone.replace(/\D/g,'').length < 10) { err.textContent = 'Informe um telefone com DDD.'; err.hidden = false; return; }
@@ -1199,6 +1284,7 @@ function resumoReserva(r) {
   }
   const quando = r.tipo === 'evento' && r.fixo && r.fixo.datas.length > 1 ? `<div><b>${r.fixo.datas.map((x) => fmtData(x.data)).join('<br>')}</b></div>` : `<div><b>${fmtData(r.data)}</b></div>`;
   const oque = r.tipo === 'quadra' ? `<div>${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : `${r.quadras} quadra${r.quadras>1?'s':''}`} · ${r.inicio} às ${r.fim}</div>` : `<div>Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'}</div>`;
+  if (r.partes) return quando + oque + `<div>Total ${brl(r.valor)} · dividido entre a galera</div>`;
   if (r.parte) return quando + oque + `<div>${escH(r.parte.nome)}${r.parte.pessoas > 1 ? ` (${r.parte.pessoas} pessoas)` : ''}: <b>${brl(r.valorPix)}</b></div>`;
   if (r.saldo) return quando + oque + `<div>Restante do evento: <b>${brl(r.valorPix)}</b> (total ${brl(r.valor)})</div>`;
   const val = r.valorPix < r.valor ? `<div>Sinal: <b>${brl(r.valorPix)}</b> · restante ${brl(r.valor - r.valorPix)} no dia</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : `<div>Valor: <b>${brl(r.valor)}</b></div>`;
@@ -1218,6 +1304,8 @@ function mostrarPix(r) {
   const manual = st.cfg.modo === 'manual';
   $('#status-txt').textContent = !r.copia ? 'Fale com a gente no Direct @arenakanoa para combinar o pagamento.' : manual ? 'Depois de pagar, a Arena confere e confirma sua reserva. Pode fechar esta página: ela fica salva neste celular.' : 'Aguardando pagamento…';
   $('#resumo-pix').innerHTML = resumoReserva(r);
+  renderPartes(r, $('#partes-pix'));
+  if (r.partes) { $('#passo-pix h2').textContent = 'Pague a sua parte'; $('#status-txt').textContent = 'O horário fica segurado até o primeiro PIX. Mande o link para a galera!'; }
   $('#btn-simular').hidden = !st.cfg.modoTeste;
   $('#contatos-pix').innerHTML = contatos(r, false);
   window.scrollTo({ top: 0 });
@@ -1272,11 +1360,13 @@ function contatos(r, pago) {
 }
 
 function mostrarOk(r) {
-  clearInterval(poll); clearInterval(tick); guarda.set(null);
+  clearInterval(poll); clearInterval(tick); guarda.set(r.partes && r.partes.lista.some((x) => x.status === 'pendente') ? r.id : null);
   ['#passo-escolha', '#passo-pix', '#passo-expirou'].forEach((s) => $(s).hidden = true);
   $('#passo-ok').hidden = false; atualizaBarra();
   $('#passo-ok h3').textContent = r.parte ? 'PIX recebido! Bom jogo 🎾' : r.saldo ? 'Restante pago! Evento quitado' : 'Reserva confirmada!';
   $('#resumo-ok').innerHTML = resumoReserva(r);
+  renderPartes(r, $('#partes-ok'));
+  if (r.partes && r.partes.lista.some((x) => x.status === 'pendente')) { $('#passo-ok h3').textContent = 'Quadra reservada!'; clearInterval(poll); poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); $('#resumo-ok').innerHTML = resumoReserva(n); renderPartes(n, $('#partes-ok')); if (!n.partes.lista.some((x) => x.status === 'pendente')) { clearInterval(poll); $('#passo-ok h3').textContent = 'Tudo pago! Bom jogo 🎾'; } } catch {} }, 8000); }
   $('#contatos-ok').innerHTML = contatos(r, true);
   window.scrollTo({ top: 0 });
 }
