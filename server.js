@@ -860,7 +860,7 @@ async function criarReservaAdmin(b, eu) {
       const soma = ps.reduce((t, x) => t + x.pessoas, 0);
       if (ps.length && soma !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
       // sem pagadores separados: um PIX só para o restante, no nome do responsável
-      const pagam = ps.length ? ps : [{ nome: r.resp || 'Restante', pessoas: pagantes }];
+      const pagam = ps.length ? ps : [{ nome: r.resp && !donos.includes(r.resp) ? r.resp : 'Galera', pessoas: pagantes }];
       r.partes = pagam.map((x) => ({ nome: x.nome, pessoas: x.pessoas, valor: L.round2(porPessoa * x.pessoas), status: 'pendente' }));
       // donos que jogam entram na lista já como pagos (para a galera aparece "pago", aqui fica "isento")
       const agora = agoraISO();
