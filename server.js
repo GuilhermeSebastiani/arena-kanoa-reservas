@@ -615,6 +615,7 @@ async function criarUsuario(login, nome, senha) {
 async function idDono() { const d = await db.get('SELECT id FROM usuarios ORDER BY criado LIMIT 1'); return d && d.id; }
 const soDono = () => Object.assign(new Error('Só o administrador principal pode fazer isso.'), { status: 403 });
 
+const bloqDono = new Map(); const bloqFalhasDono = new Map();
 const quemE = (eu) => (eu ? String(eu.nome || eu.login || '').trim() : '') || null;
 const reais = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 // histórico de quem mexeu na reserva pelo painel, uma linha por ação: "2026-12-14 17:10|Guilherme|cancelou"
@@ -830,8 +831,15 @@ async function rotear(req, res) {
   if (M === 'POST' && p === '/admin/login') {
     const b = await lerJSON(req);
     if (limitado(`login:${ipDe(req)}`, 10, 900e3)) return erro(res, 429, 'Muitas tentativas. Aguarde 15 minutos.');
-    if (limitado(`login-u:${normLogin(b.usuario)}`, 20, 3600e3)) return erro(res, 429, 'Muitas tentativas nesse usuário. Aguarde 1 hora.');
     let u = await db.get('SELECT * FROM usuarios WHERE login = $1', [normLogin(b.usuario)]);
+    // 3 senhas erradas seguidas: usuário bloqueado por 5h (ou até o administrador desbloquear).
+    // O administrador principal é bloqueado só no aparelho que errou, para ninguém conseguir trancar ele de fora.
+    const dono = u && u.id === await idDono();
+    const chaveDono = dono ? `bloq-dono:${ipDe(req)}` : null;
+    if (u) {
+      const ate = dono ? bloqDono.get(chaveDono) : (u.bloqueado_ate ? Date.parse(u.bloqueado_ate) : 0);
+      if (ate && ate > Date.now()) return erro(res, 423, `Usuário bloqueado por excesso de senhas erradas. Tente depois das ${new Date(ate).toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' })} ou peça ao administrador para desbloquear.`);
+    }
     if (u && senhaPendente(u.hash)) {
       // o primeiro acesso vale por 72h depois de criar/zerar; depois disso o administrador precisa zerar de novo
       const desde = u.hash ? Date.parse(String(u.hash).slice(9)) : Date.parse(u.criado);
@@ -844,7 +852,25 @@ async function rotear(req, res) {
       const r = await db.run('UPDATE usuarios SET hash = $1 WHERE id = $2 AND hash = $3', [hashSenha(nova), u.id, u.hash]);
       if (!r.changes) return erro(res, 409, 'Tente de novo.');
       u = await db.get('SELECT * FROM usuarios WHERE id = $1', [u.id]);
-    } else if (!u || !confereSenha(b.senha || '', u.hash)) return erro(res, 401, 'Usuário ou senha incorretos.');
+    } else if (!u || !confereSenha(b.senha || '', u.hash)) {
+      if (u) {
+        if (dono) {
+          const n = (bloqFalhasDono.get(chaveDono) || 0) + 1; bloqFalhasDono.set(chaveDono, n);
+          if (n >= 3) { bloqDono.set(chaveDono, Date.now() + 5 * 3600e3); bloqFalhasDono.delete(chaveDono); return erro(res, 423, 'Senha errada 3 vezes: bloqueado por 5 horas neste aparelho.'); }
+          return erro(res, 401, `Usuário ou senha incorretos. Restam ${3 - n} tentativa${3 - n === 1 ? '' : 's'}.`);
+        }
+        const n = (Number(u.falhas) || 0) + 1;
+        if (n >= 3) {
+          await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = $1 WHERE id = $2', [new Date(Date.now() + 5 * 3600e3).toISOString(), u.id]);
+          return erro(res, 423, 'Senha errada 3 vezes: usuário bloqueado por 5 horas. O administrador pode desbloquear antes.');
+        }
+        await db.run('UPDATE usuarios SET falhas = $1 WHERE id = $2', [n, u.id]);
+        return erro(res, 401, `Usuário ou senha incorretos. Restam ${3 - n} tentativa${3 - n === 1 ? '' : 's'}.`);
+      }
+      return erro(res, 401, 'Usuário ou senha incorretos.');
+    }
+    if (dono) { bloqFalhasDono.delete(chaveDono); bloqDono.delete(chaveDono); }
+    else await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]);
     const seguro = (req.headers['x-forwarded-proto'] || '') === 'https' ? '; Secure' : '';
     return send(res, 200, { ok: true, nome: u.nome }, { 'Set-Cookie': `adm=${encodeURIComponent(cookieSessao(u.id, u.hash))}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${30 * 86400}${seguro}` });
   }
@@ -874,13 +900,19 @@ async function rotear(req, res) {
     }
     if (M === 'GET' && p === '/admin/api/usuarios') {
       const dono = await idDono();
-      const us = await db.all('SELECT id, login, nome, criado, hash FROM usuarios ORDER BY criado');
-      return send(res, 200, us.map((u) => ({ id: u.id, login: u.login, nome: u.nome, criado: u.criado, dono: u.id === dono, semSenha: senhaPendente(u.hash) })));
+      const us = await db.all('SELECT id, login, nome, criado, hash, bloqueado_ate FROM usuarios ORDER BY criado');
+      return send(res, 200, us.map((u) => ({ id: u.id, login: u.login, nome: u.nome, criado: u.criado, dono: u.id === dono, semSenha: senhaPendente(u.hash), bloqueado: u.bloqueado_ate && Date.parse(u.bloqueado_ate) > Date.now() ? u.bloqueado_ate : null })));
     }
     if (M === 'POST' && p === '/admin/api/usuarios') {
       if (!souDono) throw soDono();
       const b = await lerJSON(req);
       return send(res, 201, await criarUsuario(b.login, b.nome, ''));
+    }
+    m = /^\/admin\/api\/usuarios\/([\w-]{36})\/desbloquear$/.exec(p);
+    if (M === 'POST' && m) {
+      if (!souDono) throw soDono();
+      await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = NULL WHERE id = $1', [m[1]]);
+      return send(res, 200, { ok: true });
     }
     m = /^\/admin\/api\/usuarios\/([\w-]{36})\/zerar-senha$/.exec(p);
     if (M === 'POST' && m) {

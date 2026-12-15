@@ -580,7 +580,10 @@ $('#f-fixo').onsubmit = async (e) => {
 // ---------- usuários ----------
 async function carregarUsu() {
   const us = await api('/admin/api/usuarios');
-  $('#usu-lista').innerHTML = us.map((u) => `<div class="item"><div class="hora">${esc(u.login)}</div><div class="info"><b>${esc(u.nome)}</b>${u.dono ? ' <span class="tag s-confirmada">administrador</span>' : ''}<small>${u.semSenha ? '<b style="color:#B3261E">aguardando o primeiro acesso</b>' : `desde ${new Date(u.criado).toLocaleDateString('pt-BR')}`}</small></div><div class="acoes">${souDono && !u.dono ? `<button class="b" data-zera="${u.id}" data-nome="${esc(u.nome)}">Zerar senha</button><button class="b dan" data-rm="${u.id}">Remover</button>` : ''}</div></div>`).join('');
+  $('#usu-lista').innerHTML = us.map((u) => `<div class="item"><div class="hora">${esc(u.login)}</div><div class="info"><b>${esc(u.nome)}</b>${u.dono ? ' <span class="tag s-confirmada">administrador</span>' : ''}<small>${u.bloqueado ? `<b style="color:#B3261E">🔒 bloqueado até ${new Date(u.bloqueado).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} (errou a senha 3 vezes)</b>` : u.semSenha ? '<b style="color:#B3261E">aguardando o primeiro acesso</b>' : `desde ${new Date(u.criado).toLocaleDateString('pt-BR')}`}</small></div><div class="acoes">${souDono && u.bloqueado ? `<button class="b" data-desb="${u.id}" data-nome="${esc(u.nome)}">🔓 Desbloquear</button>` : ''}${souDono && !u.dono ? `<button class="b" data-zera="${u.id}" data-nome="${esc(u.nome)}">Zerar senha</button><button class="b dan" data-rm="${u.id}">Remover</button>` : ''}</div></div>`).join('');
+  document.querySelectorAll('[data-desb]').forEach((b) => b.onclick = async () => {
+    try { await api(`/admin/api/usuarios/${b.dataset.desb}/desbloquear`, { method: 'POST' }); carregarUsu(); alert(`${b.dataset.nome} desbloqueado.`); } catch (e) { alert(e.message); }
+  });
   document.querySelectorAll('[data-zera]').forEach((b) => b.onclick = async () => {
     if (!confirm(`Zerar a senha de ${b.dataset.nome}? No próximo acesso a pessoa cria uma senha nova.`)) return;
     try { await api(`/admin/api/usuarios/${b.dataset.zera}/zerar-senha`, { method: 'POST' }); carregarUsu(); alert(`Pronto. Avise ${b.dataset.nome} para entrar com o usuário e criar uma senha nova.`); } catch (e) { alert(e.message); }
