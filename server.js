@@ -867,6 +867,15 @@ async function criarReservaAdmin(b, eu) {
   };
   const deQuadra = tipo === 'quadra' || (tipo === 'bloqueio' && r.espaco !== 'tudo');
   if (deQuadra && (!r.inicio || !r.fim)) throw Object.assign(new Error('Escolha o horário na tabela das quadras.'), { status: 400 });
+  // bloqueio que vira reserva com PIX: o bloqueio sai e a reserva nova entra no lugar
+  if (tipo === 'quadra' && b.deBloqueio) {
+    const bl = await db.get('SELECT * FROM reservas WHERE id = $1', [String(b.deBloqueio)]);
+    if (bl && bl.tipo === 'bloqueio' && !bl.manut && bl.status === 'confirmada') {
+      await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [bl.id]);
+      await registrar(bl.id, eu, 'transformou o bloqueio em reserva com PIX');
+      r.obs = [r.obs, 'era um bloqueio'].filter(Boolean).join(' | ');
+    }
+  }
   if (tipo === 'bloqueio' && r.espaco === 'tudo') pagamento = 'sem';
   if (tipo === 'bloqueio' && !['sem', 'total', 'receber', 'pago'].includes(pagamento)) pagamento = 'sem';
   if (tipo !== 'evento' && pagamento === 'sinal') pagamento = 'total';

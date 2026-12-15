@@ -126,6 +126,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .mn-chips{display:flex;gap:6px;flex-wrap:wrap}.mn-chips button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}.mn-chips button[aria-pressed=true]{border-color:#C28A00;background:#FFF0C2;color:#5C4300}
 .modal textarea,#manut textarea{width:100%;min-height:70px;padding:10px;border:2px solid #E5D8BF;border-radius:12px;font:inherit}
 .tag.t-manut{background:#FFF0C2;color:#5C4300}
+.conv{background:#E3F4EC;border:2px solid #9ED3B6;border-radius:14px;padding:10px 12px;margin:8px 0;font-size:14px}.conv button{margin-left:8px}
 .relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
 .resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
@@ -222,6 +223,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
           <div><label>Início</label><input type="time" id="n-ini" step="1800"></div>
           <div><label>Fim</label><input type="time" id="n-fim" step="1800"></div>
         </div>
+        <div class="conv" id="n-conv" hidden></div>
         <div id="n-grade-box" hidden>
           <label>Horário nas quadras <small class="vazio" id="n-grade-msg">toque no horário em que começa</small></label>
           <div class="ngrade" id="n-grade"></div>
@@ -640,6 +642,7 @@ function itemReserva(r) {
   if (!['cancelada'].includes(r.status) && r.tipo !== 'bloqueio') acoes.push(`<button class="b" data-editar-valor="${r.id}" data-valor="${r.valor}">Editar valor</button>`);
   // paga pelo site no PIX: dá para remarcar ou cancelar devolvendo o valor (no fixo mensal, o valor só deste dia)
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
+  if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
   if (['confirmada', 'pendente'].includes(r.status) && r.inicio && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b" data-remarcar="${r.id}">Remarcar</button>`);
   if (devolve) acoes.push(`<button class="b dan" data-devolver="${r.id}" data-valor="${r.valor}">Cancelar e devolver ${brl(r.valor)}</button>`);
   if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">${r.manut ? 'Tirar manutenção' : devolve ? 'Cancelar sem devolver' : 'Cancelar'}</button>`);
@@ -684,6 +687,7 @@ function bindAcoes(depois = carregarAgenda) {
     try { await api(`/admin/api/reservas/${b.dataset.devolver}`, { method: 'POST', body: JSON.stringify({ acao: 'devolver' }) }); alert('Feito: reserva cancelada e PIX devolvido. O dinheiro volta para quem pagou pelo Mercado Pago.'); } catch (e) { alert(e.message); }
     depois();
   });
+  document.querySelectorAll('[data-cobrar]').forEach((b) => b.onclick = () => cobrarBloqueio((window.__lista || []).find((x) => x.id === b.dataset.cobrar) || (window.__busca || []).find((x) => x.id === b.dataset.cobrar)));
   document.querySelectorAll('[data-remarcar]').forEach((b) => b.onclick = () => abrirRemarcar((window.__lista || []).find((x) => x.id === b.dataset.remarcar) || (window.__busca || []).find((x) => x.id === b.dataset.remarcar), depois));
   document.querySelectorAll('[data-fixo]').forEach((b) => b.onclick = async () => {
     await api('/admin/api/fixo', { method: 'POST', body: JSON.stringify({ data: b.dataset.data, fixoId: b.dataset.fixo, cancelar: b.dataset.cancelar === 'true', quadra: b.dataset.quadra ? Number(b.dataset.quadra) : undefined }) });
@@ -785,7 +789,26 @@ async function carregaDia() {
   try { nv.dia = await api(`/admin/api/dia?data=${$('#n-data').value}`); } catch { nv.dia = null; }
   // não carregou (ex.: servidor reiniciando): tenta de novo e deixa um botão para recarregar
   if (!nv.dia) { $('#n-grade').innerHTML = '<button type="button" class="mais" id="n-grade-rec" style="grid-column:1/-1">Não carregou os horários. Toque para tentar de novo</button>'; $('#n-grade-rec').onclick = carregaDia; clearTimeout(carregaDia._t); if (!$('#app').hidden) carregaDia._t = setTimeout(() => { if (!nv.dia) carregaDia(); }, 3000); return; }
+  if (nv.conv && nv.conv.data === $('#n-data').value) {
+    const qs = String(nv.conv.quadras_num || '1,2').split(',').map(Number); const a = mins(nv.conv.inicio), z = mins(nv.conv.fim);
+    nv.dia.grade.forEach((l) => { const t = mins(l.hora); if (t >= a && t < z) qs.forEach((q) => { l[`q${q}`] = false; delete l[`m${q}`]; }); });
+  }
   horasPadrao(); renderGrade(); conta();
+}
+// bloqueio das quadras vira reserva com PIX (ex.: bloqueei para jogar e só à noite sei quantos vão)
+async function cobrarBloqueio(r) {
+  if (!r) return;
+  nv.conv = r;
+  document.querySelector('nav button[data-aba=nova]').click();
+  $('#n-tipo').value = 'quadra'; opcoes(true); ajustaForm();
+  $('#n-data').value = r.data;
+  nv.ini = mins(r.inicio); nv.fim = mins(r.fim); nv.quadras = String(r.quadras_num || '1,2').split(',').map(Number);
+  await carregaDia();
+  nv.ini = mins(r.inicio); nv.fim = mins(r.fim); nv.quadras = String(r.quadras_num || '1,2').split(',').map(Number); renderGrade(); conta();
+  $('#n-conv').hidden = false;
+  $('#n-conv').innerHTML = `💰 Gerando o PIX do seu bloqueio de <b>${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio}–${r.fim} · ${nomeQ(r.quadras_num || '1,2')}</b>. Diga quantos vão jogar e salve: o bloqueio vira reserva com PIX. <button type="button" class="b" id="n-conv-x">Desistir</button>`;
+  $('#n-conv-x').onclick = () => { nv.conv = null; $('#n-conv').hidden = true; limpaNova(hojeStr()); };
+  $('#n-jog').focus();
 }
 // horários já preenchidos (dá para mudar): evento da arena 07–23; quiosque na semana 17–23, no fim de semana/feriado 07–23
 function horasPadrao() {
@@ -941,7 +964,7 @@ function pagadores() {
 $('#n-div').onchange = () => { pgSig = ''; conta(); };
 $('#n-jog').oninput = conta; $('#n-resp').addEventListener('input', () => { pgSig = ''; conta(); }); $('#n-valor').oninput = conta;
 $('#n-tipo').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; opcoes(true); ajustaForm(); };
-$('#n-data').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; carregaDia(); };
+$('#n-data').onchange = () => { if (nv.conv) { nv.conv = null; $('#n-conv').hidden = true; } nv.ini = null; nv.fim = null; nv.quadras = []; carregaDia(); };
 ajustaForm(); carregaDia();
 function linkPix(r) {
   const tel = String(r.telefone || '').replace(/\D/g, ''); const n = tel.length === 10 || tel.length === 11 ? '55' + tel : tel;
@@ -957,7 +980,7 @@ $('#f-nova').onsubmit = async (e) => {
   const q = deQuadra();
   if (q && (nv.ini === null || nv.fim === null)) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'Escolha o horário na tabela das quadras (começo e fim).'; return; }
   const pag = $('#n-pag').value;
-  const body = { tipo: t, data: $('#n-data').value,
+  const body = { deBloqueio: nv.conv && t === 'quadra' ? nv.conv.id : undefined, tipo: t, data: $('#n-data').value,
     inicio: q ? hhmm(nv.ini) : ($('#n-ini').value || null), fim: q ? hhmm(nv.fim) : ($('#n-fim').value || null),
     quadras: q ? nv.quadras.length : 0, quadras_num: q ? nv.quadras.join(',') : null,
     espaco: t === 'evento' ? nv.esp : t === 'bloqueio' ? (nv.alvo === 'tudo' ? 'tudo' : null) : null,
@@ -996,6 +1019,7 @@ function limpaNova(data) {
   $('#n-fixo').checked = false; nv.ini = null; nv.fim = null; nv.quadras = []; nv.donos = [];
   document.querySelectorAll('[data-dono]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
   if (meuDono) { nv.euResp = true; marcaDono(meuDono, true); euJoga(); }
+  nv.conv = null; $('#n-conv').hidden = true;
   $('#n-data').value = data; carregaDia();
 }
 
