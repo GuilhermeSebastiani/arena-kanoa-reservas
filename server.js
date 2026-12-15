@@ -948,7 +948,7 @@ async function criarReservaAdmin(b, eu) {
 // ---------- relatórios do mês (aba Relatórios do painel) ----------
 const titulo = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/(^|\s)\S/g, (x) => x.toUpperCase());
 const separaNomes = (n) => String(n || '').split(/\s*,\s*|\s+e\s+/i).map((x) => x.trim()).filter((x) => x.length > 1);
-async function relatorioMes(c, mes, csv) {
+async function relatorioMes(c, mes, csv, soTotais) {
   const de = `${mes}-01`, ate = `${mes}-31`;
   const rs = await reservasEntre(de, ate);
   const [y, m] = mes.split('-').map(Number);
@@ -1005,6 +1005,42 @@ async function relatorioMes(c, mes, csv) {
     grupos: Object.values(grupos).sort((a, b) => b.vezes - a.vezes),
     porDia, porHora: Object.entries(porHora).sort(), porEsporte: Object.entries(porEsporte).sort((a, b) => b[1] - a[1]),
   };
+  if (soTotais) return out;
+  // ---- extras: comparação, ticket médio, clientes novos, antecedência, PIX dividido, quadras, horários vazios, conversão ----
+  const [py, pm] = m === 1 ? [y - 1, 12] : [y, m - 1];
+  const ant = await relatorioMes(c, `${py}-${String(pm).padStart(2, '0')}`, false, true);
+  out.anterior = { mes: ant.mes, recebido: ant.recebido, jogos: ant.jogosQuadra + ant.fixosPainel, jogadores: ant.jogadores, eventos: ant.eventos.length, ocupacao: ant.ocupacao };
+  const pagosQ = jogos.filter((r) => r.tipo === 'quadra' && Number(r.valor) > 0);
+  out.ticket = pagosQ.length ? L.round2(pagosQ.reduce((t, r) => t + Number(r.valor), 0) / pagosQ.length) : 0;
+  out.ticketHora = pagosQ.length ? L.round2(pagosQ.reduce((t, r) => t + Number(r.valor), 0) / pagosQ.reduce((t, r) => t + horas(r), 0)) : 0;
+  // nomes que nunca tinham aparecido antes deste mês
+  const antes = await db.all("SELECT resp, partes FROM reservas WHERE data < $1 AND tipo IN ('quadra', 'fixo') AND status IN ('confirmada', 'conflito')", [de]);
+  const vistos = new Set();
+  for (const r of antes) { const ps = lerPartes(r); if (ps) ps.filter((x) => !x.restante).forEach((x) => (x.nomes && x.nomes.length ? x.nomes : separaNomes(x.nome)).forEach((n) => vistos.add(titulo(n)))); else if (r.resp) vistos.add(titulo(r.resp)); }
+  const nomesMes = Object.keys(pessoas);
+  out.novos = nomesMes.filter((n) => !vistos.has(n)); out.recorrentes = nomesMes.length - out.novos.length;
+  // antecedência: quantos dias antes do jogo reservaram pelo site
+  const site = jogos.filter((r) => r.origem === 'site' && r.criado);
+  const antecs = site.map((r) => (Date.parse(`${r.data}T${r.inicio}:00-04:00`) - Date.parse(r.criado)) / 864e5).filter((x) => x >= 0);
+  out.antecedencia = antecs.length ? Math.round(antecs.reduce((t, x) => t + x, 0) / antecs.length * 10) / 10 : null;
+  out.mesmoDia = antecs.filter((x) => x < 1).length;
+  out.divididas = jogos.filter((r) => lerPartes(r)).length;
+  // uso de cada quadra (horas)
+  const usoQ = { 1: 0, 2: 0 };
+  for (const r of jogos) String(r.quadras_num || '1').split(',').map(Number).forEach((q) => { if (usoQ[q] !== undefined) usoQ[q] += horas(r); });
+  for (const f of fixos) String(f.quadrasNum || '1').split(',').map(Number).forEach((q) => { if (usoQ[q] !== undefined) usoQ[q] += (L.toMin(f.fim) - L.toMin(f.inicio)) / 60; });
+  out.usoQuadra = [['Quadra 1', L.round2(usoQ[1])], ['Quadra 2', L.round2(usoQ[2])]];
+  // horários mais vazios (ocupação de cada hora no mês, das 2 quadras): bons para promoção
+  const ocH = {}; for (let t = L.toMin(c.abre); t < L.toMin(c.fecha); t += 60) ocH[L.toHHMM(t).slice(0, 2)] = 0;
+  const marca = (ini, fim, nq) => { for (let t = L.toMin(ini); t < L.toMin(fim); t += 30) { const h = L.toHHMM(t - (t % 60)).slice(0, 2); if (ocH[h] !== undefined) ocH[h] += 0.5 * nq; } };
+  for (const r of jogos) marca(r.inicio, r.fim, String(r.quadras_num || '1').split(',').length);
+  for (const f of fixos) marca(f.inicio, f.fim, String(f.quadrasNum || '1').split(',').length);
+  const cap = dias * c.totalQuadras;
+  out.porHoraOcup = Object.entries(ocH).sort((a, b) => a[0].localeCompare(b[0])).map(([h, v]) => [`${h}h`, Math.round(v / cap * 100)]);
+  // PIX gerados no site e não pagos (desistências)
+  const geradosSite = rs.filter((r) => r.origem === 'site' && ['quadra', 'fixo', 'evento'].includes(r.tipo) && (!r.grupo || r.grupo === r.id));
+  const naoPagos = geradosSite.filter((r) => r.status === 'pendente' && !r.pago_em && !L.ativa(r, agoraISO()));
+  out.pixSite = geradosSite.length; out.pixNaoPago = naoPagos.length;
   if (csv) out.linhas = rs.filter((r) => r.tipo !== 'bloqueio' || r.manut).map((r) => ({ data: r.data, inicio: r.inicio, fim: r.fim, tipo: r.manut ? 'manutenção' : r.tipo, quadras: r.quadras_num || '', resp: r.resp || '', status: r.status, valor: r.valor, pago: r.valor_pix, origem: r.origem, obs: r.obs || '' }));
   return out;
 }

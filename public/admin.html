@@ -469,12 +469,25 @@ async function carregarRel() {
       <div class="card"><small>Cancelamentos</small><b>${r.cancelados}</b><small>${r.devolvido ? `${brl(r.devolvido)} devolvidos no PIX` : 'nenhum PIX devolvido'}</small></div>
       <div class="card"><small>Por onde reservaram</small><b>${r.pelosite} · ${r.pelopainel}</b><small>site · painel</small></div>
     </div>
+    <div class="rel-cards">
+      <div class="card"><small>Ticket médio por jogo avulso</small><b>${brl(r.ticket)}</b><small>${brl(r.ticketHora)} por hora</small></div>
+      <div class="card"><small>Clientes novos no mês</small><b>${r.novos.length}</b><small>${r.recorrentes} já tinham jogado antes</small></div>
+      <div class="card"><small>Antecedência média (site)</small><b>${r.antecedencia === null ? '—' : String(r.antecedencia).replace('.', ',') + ' dia' + (r.antecedencia === 1 ? '' : 's')}</b><small>${r.mesmoDia} reservaram no mesmo dia</small></div>
+      <div class="card"><small>Reservas com PIX dividido</small><b>${r.divididas}</b><small>de ${r.avulsos + r.fixoMensal} jogos do site/painel</small></div>
+      <div class="card"><small>PIX gerados no site e não pagos</small><b>${r.pixNaoPago}</b><small>de ${r.pixSite} gerados${r.pixSite ? ` (${Math.round(r.pixNaoPago / r.pixSite * 100)}% desistiram)` : ''}</small></div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">📈 Comparado com ${MES_NOME[Number(r.anterior.mes.slice(5)) - 1]}</h3>
+      <table class="rank"><tr><th></th><th class="n">${MES_NOME[Number(r.anterior.mes.slice(5)) - 1]}</th><th class="n">${MES_NOME[m - 1]}</th><th class="n">Diferença</th></tr>
+      ${[['Recebido no PIX', r.anterior.recebido, r.recebido, true], ['Jogos de quadra', r.anterior.jogos, r.jogosQuadra + r.fixosPainel], ['Pessoas que jogaram', r.anterior.jogadores, r.jogadores], ['Eventos', r.anterior.eventos, r.eventos.length], ['Ocupação (%)', r.anterior.ocupacao, r.ocupacao]].map(([k, a, b, din]) => { const d = b - a; const pc = a ? Math.round(d / a * 100) : null; return `<tr><td>${k}</td><td class="n">${din ? brl(a) : String(a).replace('.', ',')}</td><td class="n">${din ? brl(b) : String(b).replace('.', ',')}</td><td class="n" style="color:${d > 0 ? '#14613F' : d < 0 ? '#B3261E' : 'inherit'};font-weight:800">${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${din ? brl(Math.abs(d)) : String(Math.round(Math.abs(d) * 10) / 10).replace('.', ',')}${pc !== null && d ? ` (${pc > 0 ? '+' : ''}${pc}%)` : ''}</td></tr>`; }).join('')}</table></div>
     <div class="rel-g">
       <div class="card"><h3 style="margin-top:0">🏆 Quem mais joga</h3>${r.ranking.length ? `<table class="rank"><tr><th>#</th><th>Nome</th><th class="n">Jogos</th><th class="n">Horas</th><th class="n">Pagou</th></tr>${r.ranking.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.nome)}</td><td class="n">${p.jogos}</td><td class="n">${String(Math.round(p.horas * 10) / 10).replace('.', ',')}</td><td class="n">${p.pago ? brl(p.pago) : '—'}</td></tr>`).join('')}</table><small class="vazio">Conta cada nome que aparece nas reservas e nas divisões do PIX.</small>` : '<p class="vazio">Sem jogos no mês.</p>'}</div>
       <div class="card"><h3 style="margin-top:0">📅 Fixos (toda semana)</h3>${r.grupos.length ? `<table class="rank"><tr><th>Grupo</th><th class="n">Vezes</th><th class="n">Horas de quadra</th></tr>${r.grupos.map((g) => `<tr><td>${esc(g.nome)}</td><td class="n">${g.vezes}</td><td class="n">${String(g.horas).replace('.', ',')}</td></tr>`).join('')}</table>` : '<p class="vazio">Sem fixos no mês.</p>'}</div>
       <div class="card"><h3 style="margin-top:0">Dias mais movimentados</h3>${barras([1, 2, 3, 4, 5, 6, 0].map((d) => [DIAS[d], r.porDia[d]]))}</div>
       <div class="card"><h3 style="margin-top:0">Horários mais procurados</h3>${barras(r.porHora)}</div>
       <div class="card"><h3 style="margin-top:0">Esportes</h3>${barras(r.porEsporte)}</div>
+      <div class="card"><h3 style="margin-top:0">🕐 Ocupação por horário (%)</h3>${barras(r.porHoraOcup)}<small class="vazio">Horários com barra curta estão mais vazios: bons para promoção.</small></div>
+      <div class="card"><h3 style="margin-top:0">Uso de cada quadra (horas)</h3>${barras(r.usoQuadra)}</div>
+      <div class="card"><h3 style="margin-top:0">🆕 Clientes novos</h3>${r.novos.length ? `<p style="margin:0;line-height:1.7">${r.novos.map(esc).join(' · ')}</p>` : '<p class="vazio">Ninguém novo neste mês.</p>'}</div>
       <div class="card"><h3 style="margin-top:0">🎉 Eventos</h3>${r.eventos.length ? `<table class="rank"><tr><th>Dia</th><th>Quem</th><th>Espaço</th><th class="n">Valor</th></tr>${r.eventos.map((e) => `<tr><td>${e.data.slice(8)}/${e.data.slice(5, 7)}</td><td>${esc(e.resp || '')}</td><td>${e.espaco === 'quiosque' ? 'Quiosque' : 'Arena'}</td><td class="n">${brl(e.valor)}</td></tr>`).join('')}</table>` : '<p class="vazio">Sem eventos no mês.</p>'}${r.manutencoes ? `<p class="vazio">🔧 ${r.manutencoes} manutenç${r.manutencoes > 1 ? 'ões' : 'ão'} no mês.</p>` : ''}</div>
     </div>`;
 }
