@@ -84,6 +84,21 @@ const ipDe = (req) => {
   return xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || '');
 };
 // segura horários: no máximo 2 reservas aguardando PIX por telefone ao mesmo tempo
+// quem gera 3 PIX pelo site e não paga nenhum (em até 24h) fica 24h sem poder reservar: pelo aparelho ou pelo telefone
+const TEL_DONOS = ['67999711303', '67996535463', '67998158150', '67998471313'];
+async function checaBloqueio(telefone, disp) {
+  const dig = String(telefone || '').replace(/\D/g, '').slice(-11);
+  if (TEL_DONOS.includes(dig)) return;
+  const agora = agoraISO(); const desde = new Date(Date.now() - 48 * 3600e3).toISOString();
+  const rs = await db.all("SELECT id, grupo, telefone, disp, criado FROM reservas WHERE origem = 'site' AND status = 'pendente' AND pago_em IS NULL AND expira_em < $1 AND criado >= $2", [agora, desde]);
+  const meus = {}; for (const r of rs) { const mesmo = (disp && r.disp === disp) || (dig.length >= 10 && String(r.telefone || '').replace(/\D/g, '').slice(-11) === dig); if (mesmo) meus[r.grupo || r.id] = r.criado; }
+  const t = Object.values(meus).map((x) => Date.parse(x)).sort((a, b) => a - b);
+  let ate = 0; for (let i = 2; i < t.length; i++) if (t[i] - t[i - 2] <= 24 * 3600e3) ate = Math.max(ate, t[i] + 24 * 3600e3);
+  if (ate > Date.now()) {
+    const h = new Date(ate).toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    throw Object.assign(new Error(`Foram gerados 3 PIX sem pagamento nas últimas 24 horas. Por segurança, novas reservas por aqui ficam bloqueadas até ${h}. Se precisar, chame a gente no WhatsApp.`), { status: 429, codigo: 'bloqueado' });
+  }
+}
 async function checaPendentes(telefone) {
   const dig = String(telefone || '').replace(/\D/g, '').slice(-11);
   const agora = agoraISO();
@@ -155,6 +170,7 @@ async function aplicarPagamento(r, pg) {
       }
     }
     const status = livre ? 'confirmada' : 'conflito';
+    if (livre && quadrasNum && atual.quadras_num && quadrasNum !== atual.quadras_num) await registrar(atual.id, { nome: 'Sistema' }, `PIX pago depois do prazo: passou da Quadra ${String(atual.quadras_num).replace(',', ' e ')} para a Quadra ${quadrasNum.replace(',', ' e ')}`);
     const obs = livre ? atual.obs : `${atual.obs ? atual.obs + ' | ' : ''}PIX pago depois do prazo e o horário já tinha sido ocupado: devolver ou remarcar.`;
     await db.run('UPDATE reservas SET status = $1, pago_em = $2, obs = $3, quadras_num = $4 WHERE id = $5', [status, pg.pagoEm || agora, obs, quadrasNum || null, atual.id]);
     console.log(`[pagamento] reserva ${atual.id} -> ${status}`);
@@ -257,6 +273,7 @@ async function criarFixoSite(body, ip) {
   if (nome.length < 3) throw Object.assign(new Error('Informe seu nome.'), { status: 400 });
   if (telefone.replace(/\D/g, '').length < 10) throw Object.assign(new Error('Informe um telefone com DDD.'), { status: 400 });
   if (limitado(ip)) throw Object.assign(new Error('Muitas tentativas. Tente de novo mais tarde.'), { status: 429 });
+  await checaBloqueio(telefone, body.disp);
   await checaPendentes(telefone);
   return exclusivo(async () => {
     const cot = await cotacaoFixo(c, String(body.mes || ''), body.itens);
@@ -321,6 +338,7 @@ async function criarPromoSite(c, pr, body, ip) {
   if (nome.length < 3) throw Object.assign(new Error('Informe seu nome.'), { status: 400 });
   if (telefone.replace(/\D/g, '').length < 10) throw Object.assign(new Error('Informe um telefone com DDD.'), { status: 400 });
   if (limitado(ip)) throw Object.assign(new Error('Muitas tentativas. Tente de novo mais tarde.'), { status: 429 });
+  await checaBloqueio(telefone, body.disp);
   await checaPendentes(telefone);
   return exclusivo(async () => {
     const agora = agoraISO();
@@ -506,6 +524,7 @@ async function criarReservaSite(body, ip) {
   if (telefone.replace(/\D/g, '').length < 10) throw Object.assign(new Error('Informe um telefone com DDD.'), { status: 400 });
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw Object.assign(new Error('E-mail inválido.'), { status: 400 });
   if (limitado(ip)) throw Object.assign(new Error('Muitas tentativas. Tente de novo mais tarde.'), { status: 429 });
+  await checaBloqueio(telefone, body.disp);
   await checaPendentes(telefone);
 
   return exclusivo(async () => {
@@ -731,8 +750,10 @@ async function aplicarParte(id, i, pagoEm, quem, isento = false) {
     await db.run('UPDATE reservas SET partes = $1, valor_pix = $2 WHERE id = $3', [JSON.stringify(partes), pagoTotal, id]);
     if (r.origem === 'site' && r.status === 'pendente') {
       // site: a quadra fica reservada no primeiro PIX; a galera tem 1h (ou até o jogo) para pagar o resto
-      let livre = L.ativa(r, agoraISO());
-      if (!livre) { const c = await cfg(); const outras = (await reservasEntre(r.data, r.data)).filter((x) => x.id !== r.id); const oc = L.ocupacaoDoDia(c, r.data, outras, agoraISO()); livre = !!L.escolherQuadras(c, oc, L.toMin(r.inicio), L.toMin(r.fim), r.quadras); }
+      let livre = L.ativa(r, agoraISO()); let novaQ = null;
+      if (!livre) { const c = await cfg(); const outras = (await reservasEntre(r.data, r.data)).filter((x) => x.id !== r.id); const oc = L.ocupacaoDoDia(c, r.data, outras, agoraISO()); const qs = oc.quadrasBloqueadas ? null : L.escolherQuadras(c, oc, L.toMin(r.inicio), L.toMin(r.fim), r.quadras); livre = !!qs; if (qs) novaQ = qs.join(','); }
+      // pagou depois dos 5 min e a quadra escolhida foi ocupada, mas a outra está livre: passa para a outra
+      if (novaQ && novaQ !== r.quadras_num) { await db.run('UPDATE reservas SET quadras_num = $1 WHERE id = $2', [novaQ, id]); await registrar(id, { nome: 'Sistema' }, `PIX pago depois do prazo: passou para a Quadra ${novaQ.replace(',', ' e ')}`); }
       const prazo = new Date(Math.min(Date.now() + 3600e3, Math.max(Date.now() + 10 * 60e3, inicioDe(r)))).toISOString();
       partes[0].prazo = prazo;
       await db.run('UPDATE reservas SET partes = $1, status = $2, pago_em = $3 WHERE id = $4', [JSON.stringify(partes), livre ? 'confirmada' : 'conflito', agoraISO(), id]);
@@ -1021,7 +1042,11 @@ async function rotear(req, res) {
   }
   if (M === 'POST' && p === '/api/reservas') {
     const body = await lerJSON(req);
-    return send(res, 201, await criarReservaSite(body, ipDe(req)));
+    body.disp = String(req.headers['x-disp'] || '').replace(/[^\w-]/g, '').slice(0, 40) || null;
+    const nova = await criarReservaSite(body, ipDe(req));
+    // guarda o aparelho que gerou o PIX (para o bloqueio de quem gera e não paga)
+    if (body.disp && nova && nova.id) await db.run('UPDATE reservas SET disp = $1 WHERE id = $2 OR grupo = $2 OR grupo = $3', [body.disp, nova.id, nova.grupo || nova.id]);
+    return send(res, 201, nova);
   }
   let m = /^\/api\/reservas\/([\w-]{36})$/.exec(p);
   if (M === 'GET' && m) {

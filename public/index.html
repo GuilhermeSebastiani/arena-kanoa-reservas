@@ -637,7 +637,10 @@ const somaMin = (hhmm, min) => { const [h,m] = hhmm.split(':').map(Number); cons
 const st = { esporte: 'beach', esOk: null, filtro: null, pagarTotal: false, modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
 const guarda = { get(){ try { return localStorage.getItem('arena_reserva'); } catch { return null; } }, set(v){ try { v ? localStorage.setItem('arena_reserva', v) : localStorage.removeItem('arena_reserva'); } catch {} } };
 
+// identificador deste aparelho (só para o bloqueio de quem gera PIX e não paga)
+const DISP = (() => { try { let d = localStorage.getItem('ak-disp'); if (!d) { d = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); localStorage.setItem('ak-disp', d); } return d; } catch { return ''; } })();
 async function api(url, opts) {
+  if (opts && opts.method === 'POST' && DISP) opts = { ...opts, headers: { ...(opts.headers || {}), 'X-Disp': DISP } };
   const r = await fetch(url, opts);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.erro || 'Falha de conexão. Tente de novo.'), { codigo: j.codigo });
