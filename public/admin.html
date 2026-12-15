@@ -132,6 +132,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .rel-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.rel-g .card{margin:0}
 .barra{display:grid;grid-template-columns:110px 1fr 44px;gap:8px;align-items:center;font-size:13px;margin:4px 0}.barra i{display:block;height:12px;border-radius:6px;background:#F46A18;min-width:2px}.barra span:last-child{text-align:right;font-weight:800}
 .rank{width:100%;border-collapse:collapse;font-size:13px}.rank td,.rank th{padding:6px 4px;border-bottom:1px solid #EFE6D6;text-align:left}.rank th{font-size:11px;color:#7A6B57}.rank td.n,.rank th.n{text-align:right}
+.ex-lista{display:grid;gap:6px}.ex-g{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;background:#FBF7F0;border:1px solid #EFE6D6;border-radius:12px;padding:8px 10px}.ex-p{display:flex;align-items:center;gap:6px;font-weight:700}.ex-p input[type=checkbox]{width:18px;height:18px;accent-color:#F46A18}.ex-nome{padding:6px 8px!important;border:1px solid #E5D8BF;border-radius:8px;width:150px}.ex-v{margin-left:auto}
 .relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
 .resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
@@ -545,6 +546,61 @@ async function listaManut() {
   } catch (e) { $('#mn-lista').textContent = e.message; }
 }
 
+// ---------- tempo extra ----------
+// puxa as mesmas pessoas (e os mesmos PIX juntos) da reserva; dá para desmarcar quem foi embora ou pôr mais gente
+async function abrirExtra(r, depois) {
+  if (!r) return;
+  let ps = null; try { ps = typeof r.partes === 'string' ? JSON.parse(r.partes) : r.partes; } catch {}
+  const grupos = Array.isArray(ps) && ps.length
+    ? ps.filter((x) => !x.restante && x.status !== 'transferida').map((x) => ({ nomes: (x.nomes && x.nomes.length ? x.nomes : String(x.nome).split(/\s*,\s*|\s+e\s+/i)).filter(Boolean).map((n) => ({ n, on: true })), dono: x.status === 'isento' || DONOS.includes(x.nome) }))
+    : [{ nomes: [{ n: r.resp || 'Responsável', on: true }], dono: DONOS.includes(r.resp) }];
+  const ex = { min: 60, qs: String(r.quadras_num || '1').split(',').map(Number), grupos };
+  let m = $('#extra'); if (!m) { m = document.createElement('div'); m.id = 'extra'; m.className = 'modal-fundo'; document.body.appendChild(m); }
+  let dia; try { dia = await api(`/admin/api/dia?data=${r.data}`); } catch { dia = null; }
+  const vh = dia ? dia.valorHora : 50;
+  const render = () => {
+    const total = Math.round(vh * ex.min / 60 * ex.qs.length * 100) / 100;
+    const N = ex.grupos.reduce((t, g) => t + g.nomes.filter((x) => x.on).length, 0); const por = N ? Math.round(total / N * 100) / 100 : 0;
+    const hh = (mm) => mm >= 60 ? `${Math.floor(mm / 60)}h${mm % 60 ? '30' : ''}` : '30 min';
+    m.innerHTML = `<div class="modal"><button class="fecha" type="button">✕</button><h3>⏱️ Tempo extra</h3>
+      <p class="vazio" style="margin:0 0 10px">${esc(r.resp || '')} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio}–${r.fim}. O extra começa às ${r.fim}.</p>
+      <label>Quanto tempo a mais</label><div class="mn-chips">${[30, 60, 90, 120].map((v) => `<button type="button" data-min="${v}" aria-pressed="${ex.min === v}">${hh(v)}</button>`).join('')}</div>
+      <label style="margin-top:10px">Quadras</label><div class="mn-chips">${[['1', 'Quadra 1'], ['2', 'Quadra 2'], ['1,2', 'As duas']].map(([v, l]) => `<button type="button" data-qs="${v}" aria-pressed="${ex.qs.join(',') === v}">${l}</button>`).join('')}</div>
+      <label style="margin-top:10px">Quem ficou para o tempo extra? <small class="vazio">desmarque quem foi embora</small></label>
+      <div class="ex-lista">${ex.grupos.map((g, gi) => `<div class="ex-g">${g.nomes.map((x, ni) => `<label class="ex-p"><input type="checkbox" data-g="${gi}" data-n="${ni}" ${x.on ? 'checked' : ''}> ${x.novo ? `<input class="ex-nome" data-g="${gi}" data-n="${ni}" value="${esc(x.n)}" placeholder="Nome (opcional)">` : esc(x.n)}</label>`).join('')}${g.dono ? '<small class="vazio">dono · não paga</small>' : `<b class="ex-v">${brl2(por * g.nomes.filter((x) => x.on).length)}</b>`}</div>`).join('')}</div>
+      <button type="button" class="b" id="ex-mais" style="margin-top:8px">+ pessoa</button>
+      <div class="conta" style="margin-top:10px">${hh(ex.min)} × ${ex.qs.length} quadra${ex.qs.length > 1 ? 's' : ''} = <b>${brl2(total)}</b>${N ? ` ÷ ${N} = <b>${brl2(por)}</b> por pessoa` : ''}</div>
+      <button class="btn" type="button" id="ex-ok" style="margin-top:10px" ${N ? '' : 'disabled'}>Gerar PIX do tempo extra</button><div class="msg" id="ex-msg"></div><div class="linkpix" id="ex-link" hidden></div></div>`;
+    m.querySelector('.fecha').onclick = () => { m.hidden = true; };
+    m.querySelectorAll('[data-min]').forEach((b) => b.onclick = () => { ex.min = Number(b.dataset.min); render(); });
+    m.querySelectorAll('[data-qs]').forEach((b) => b.onclick = () => { ex.qs = b.dataset.qs.split(',').map(Number); render(); });
+    m.querySelectorAll('input[type=checkbox][data-g]').forEach((c) => c.onchange = () => { ex.grupos[c.dataset.g].nomes[c.dataset.n].on = c.checked; render(); });
+    m.querySelectorAll('.ex-nome').forEach((i) => i.oninput = () => { ex.grupos[i.dataset.g].nomes[i.dataset.n].n = i.value; });
+    $('#ex-mais').onclick = () => { ex.grupos.push({ nomes: [{ n: '', on: true, novo: true }], dono: false }); render(); const ins = m.querySelectorAll('.ex-nome'); if (ins.length) ins[ins.length - 1].focus(); };
+    $('#ex-ok').onclick = async () => {
+      let k = 0; const partes = []; const donos = [];
+      for (const g of ex.grupos) {
+        const on = g.nomes.filter((x) => x.on).map((x) => String(x.n || '').trim() || `Jogador ${++k}`);
+        if (!on.length) continue;
+        if (g.dono) { on.forEach((n) => donos.push(n)); continue; }
+        partes.push({ nome: on.length > 2 ? `${on.slice(0, -1).join(', ')} e ${on[on.length - 1]}` : on.join(' e '), nomes: on, pessoas: on.length });
+      }
+      try {
+        const x = await api(`/admin/api/reservas/${r.id}`, { method: 'POST', body: JSON.stringify({ acao: 'extra', minutos: ex.min, quadras_num: ex.qs.join(','), jogadores: N, donos, partes }) });
+        $('#ex-ok').hidden = true; $('#ex-msg').className = 'msg ok'; $('#ex-msg').textContent = `Tempo extra lançado: ${x.inicio}–${x.fim}.`;
+        const el = $('#ex-link'); el.hidden = false;
+        if (x.links) {
+          el.innerHTML = `<b>PIX do tempo extra:</b><ul class="partes-lista">${x.links.map((l) => l.dono ? `<li class="ok">✅ ${esc(l.nome)} · pago (dono)</li>` : `<li>${esc(l.nome)}: <b>${brl2(l.valor)}</b> <button type="button" data-cp="${l.link}">Copiar link</button></li>`).join('')}</ul><div class="bts"><button type="button" id="ex-grupo">Copiar mensagem para o grupo</button></div>`;
+          el.querySelectorAll('[data-cp]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.cp).then(() => b.textContent = 'Copiado!'));
+          $('#ex-grupo').onclick = () => navigator.clipboard.writeText(`⏱️ Tempo extra\n${x.mensagemGrupo}`).then(() => $('#ex-grupo').textContent = 'Mensagem copiada!');
+        } else if (x.link) { el.innerHTML = `PIX de ${brl2(x.valor_pix)}: ${x.link} <div class="bts"><button type="button" id="ex-cp">Copiar link</button></div>`; $('#ex-cp').onclick = () => navigator.clipboard.writeText(x.link).then(() => $('#ex-cp').textContent = 'Copiado!'); }
+        depois && depois();
+      } catch (e) { $('#ex-msg').className = 'msg err'; $('#ex-msg').textContent = e.message; }
+    };
+  };
+  m.hidden = false; render();
+}
+
 // ---------- remarcar ----------
 async function abrirRemarcar(r, depois) {
   if (!r) return alert('Abra a reserva pela Agenda para remarcar.');
@@ -712,6 +768,7 @@ function itemReserva(r) {
   // paga pelo site no PIX: dá para remarcar ou cancelar devolvendo o valor (no fixo mensal, o valor só deste dia)
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
   if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
+  if (['confirmada', 'pendente', 'conflito'].includes(r.status) && r.fim && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b pri" data-extra="${r.id}">⏱️ Tempo extra</button>`);
   if (['confirmada', 'pendente'].includes(r.status) && r.inicio && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b" data-remarcar="${r.id}">Remarcar</button>`);
   if (devolve) acoes.push(`<button class="b dan" data-devolver="${r.id}" data-valor="${r.valor}">Cancelar e devolver ${brl(r.valor)}</button>`);
   if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">${r.manut ? 'Tirar manutenção' : devolve ? 'Cancelar sem devolver' : 'Cancelar'}</button>`);
@@ -757,6 +814,7 @@ function bindAcoes(depois = carregarAgenda) {
     depois();
   });
   document.querySelectorAll('[data-cobrar]').forEach((b) => b.onclick = () => cobrarBloqueio((window.__lista || []).find((x) => x.id === b.dataset.cobrar) || (window.__busca || []).find((x) => x.id === b.dataset.cobrar)));
+  document.querySelectorAll('[data-extra]').forEach((b) => b.onclick = () => abrirExtra((window.__lista || []).find((x) => x.id === b.dataset.extra) || (window.__busca || []).find((x) => x.id === b.dataset.extra), depois));
   document.querySelectorAll('[data-remarcar]').forEach((b) => b.onclick = () => abrirRemarcar((window.__lista || []).find((x) => x.id === b.dataset.remarcar) || (window.__busca || []).find((x) => x.id === b.dataset.remarcar), depois));
   document.querySelectorAll('[data-fixo]').forEach((b) => b.onclick = async () => {
     await api('/admin/api/fixo', { method: 'POST', body: JSON.stringify({ data: b.dataset.data, fixoId: b.dataset.fixo, cancelar: b.dataset.cancelar === 'true', quadra: b.dataset.quadra ? Number(b.dataset.quadra) : undefined }) });
@@ -875,7 +933,10 @@ async function cobrarBloqueio(r) {
   await carregaDia();
   nv.ini = mins(r.inicio); nv.fim = mins(r.fim); nv.quadras = String(r.quadras_num || '1,2').split(',').map(Number); renderGrade(); conta();
   $('#n-conv').hidden = false;
-  $('#n-conv').innerHTML = `💰 Gerando o PIX do seu bloqueio de <b>${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio}–${r.fim} · ${nomeQ(r.quadras_num || '1,2')}</b>. Diga quantos vão jogar e salve: o bloqueio vira reserva com PIX. <button type="button" class="b" id="n-conv-x">Desistir</button>`;
+  const durs = [60, 90, 120, 150, 180, 210, 240].filter((d) => mins(r.inicio) + d <= 24 * 60);
+  $('#n-conv').innerHTML = `💰 Gerando o PIX do seu bloqueio de <b>${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio}–${r.fim} · ${nomeQ(r.quadras_num || '1,2')}</b>. Diga quantos vão jogar e salve: o bloqueio vira reserva com PIX. <button type="button" class="b" id="n-conv-x">Desistir</button>
+    <div style="margin-top:8px"><b>Quanto tempo jogaram?</b> <span class="mn-chips" style="display:inline-flex;margin-left:6px">${durs.map((d) => `<button type="button" data-dur="${d}" aria-pressed="${mins(r.fim) - mins(r.inicio) === d}">${Math.floor(d / 60)}h${d % 60 ? '30' : ''}</button>`).join('')}</span></div>`;
+  $('#n-conv').querySelectorAll('[data-dur]').forEach((b) => b.onclick = () => { nv.fim = nv.ini + Number(b.dataset.dur); $('#n-conv').querySelectorAll('[data-dur]').forEach((x) => x.setAttribute('aria-pressed', x === b)); renderGrade(); conta(); });
   $('#n-conv-x').onclick = () => { nv.conv = null; $('#n-conv').hidden = true; limpaNova(hojeStr()); };
   $('#n-jog').focus();
 }

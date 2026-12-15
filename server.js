@@ -869,6 +869,7 @@ async function criarReservaAdmin(b, eu) {
   const deQuadra = tipo === 'quadra' || (tipo === 'bloqueio' && r.espaco !== 'tudo');
   if (deQuadra && (!r.inicio || !r.fim)) throw Object.assign(new Error('Escolha o horário na tabela das quadras.'), { status: 400 });
   // bloqueio que vira reserva com PIX: o bloqueio sai e a reserva nova entra no lugar
+  if (b.extraDe) r.deBloqueio = true; // PIX do tempo extra vale 7 dias
   if (tipo === 'quadra' && b.deBloqueio) {
     const bl = await db.get('SELECT * FROM reservas WHERE id = $1', [String(b.deBloqueio)]);
     if (bl && bl.tipo === 'bloqueio' && !bl.manut && bl.status === 'confirmada') {
@@ -1410,6 +1411,18 @@ async function rotear(req, res) {
       const b = await lerJSON(req);
       const r = await db.get('SELECT * FROM reservas WHERE id = $1', [m[1]]);
       if (!r) return erro(res, 404, 'Reserva não encontrada.');
+      if (b.acao === 'extra') {
+        // tempo extra: nova cobrança logo depois do horário da reserva, para as pessoas que ficaram (com os mesmos PIX separados)
+        if (!['quadra', 'fixo'].includes(r.tipo) || !r.fim) return erro(res, 400, 'Só dá para cobrar tempo extra de reserva de quadra.');
+        const min = Math.round(Number(b.minutos) || 0); if (min < 30 || min > 240 || min % 30) return erro(res, 400, 'Escolha o tempo extra (de 30 min a 4h).');
+        const qs = String(b.quadras_num || r.quadras_num || '1').split(',').map(Number).filter((q) => q === 1 || q === 2);
+        const ini = L.toMin(r.fim); const fim = ini + min;
+        if (fim > 24 * 60) return erro(res, 400, 'O tempo extra passa da meia-noite.');
+        const nova = await criarReservaAdmin({ tipo: 'quadra', data: r.data, inicio: L.toHHMM(ini), fim: L.toHHMM(fim), quadras: qs.length, quadras_num: qs.join(','), resp: r.resp, telefone: r.telefone,
+          pagamento: 'total', jogadores: b.jogadores, donos: b.donos, partes: b.partes, obs: `Tempo extra da reserva de ${r.inicio}–${r.fim}`, extraDe: r.id }, eu);
+        await registrar(r.id, eu, `cobrou tempo extra de ${min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? '30' : ''}` : '30 min'} (${qs.length === 2 ? 'Quadras 1 e 2' : 'Quadra ' + qs[0]}): ${reais(nova.valor)}`);
+        return send(res, 201, nova);
+      }
       if (b.acao === 'parte_pago') { await aplicarParte(r.id, Number(b.parte), agoraISO(), eu); return send(res, 200, { ok: true }); }
       if (b.acao === 'cancelar') { await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [r.id]); await registrar(r.id, eu, 'cancelou'); }
       else if (b.acao === 'devolver') {
