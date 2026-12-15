@@ -855,7 +855,7 @@ async function criarReservaAdmin(b, eu) {
     r.obs = [`${N} jogador${N > 1 ? 'es' : ''} · ${reais(porPessoa)} por pessoa (total ${reais(total)})${donos.length ? ` · donos que jogam (sem PIX): ${donos.join(', ')}` : ''}`, r.obs].filter(Boolean).join(' | ');
     if (r.valor <= 0) pagamento = 'sem';
     // PIX separado por pagador (casal junto num PIX só, os outros cada um o seu)
-    const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 60), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)), nomes: (Array.isArray(x.nomes) ? x.nomes : []).map((n) => String(n || '').trim().slice(0, 40)).filter(Boolean).slice(0, 6) })).filter((x) => x.nome);
+    const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 120), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)), nomes: (Array.isArray(x.nomes) ? x.nomes : []).map((n) => String(n || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20) })).filter((x) => x.nome);
     if (['total', 'receber'].includes(pagamento) && (ps.length || donos.length)) {
       const soma = ps.reduce((t, x) => t + x.pessoas, 0);
       if (ps.length && soma !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
