@@ -145,9 +145,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 <header><div class="wrap"><img src="/logo.png" alt=""><b>Reservas</b><button id="instalar" class="inst" hidden>📲 Instalar app</button><span id="eu-nome" style="margin-left:auto;font-size:14px;opacity:.8"></span><button id="sair" style="margin-left:10px">Sair</button></div></header>
 <div class="wrap">
   <nav>
-    <button data-aba="agenda" aria-pressed="true">Agenda</button>
+    <button data-aba="nova" aria-pressed="true">Nova reserva</button>
+    <button data-aba="agenda">Agenda</button>
     <button data-aba="cal">Calendário</button>
-    <button data-aba="nova">Nova reserva</button>
     <button data-aba="fixos">Fixos</button>
     <button data-aba="config">Configurações</button>
     <button data-aba="usu">Usuários</button>
@@ -155,9 +155,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   <div id="aviso-teste" class="teste" hidden>Modo de teste: os PIX não são reais.</div>
   <div id="aviso-manual" class="teste" hidden>PIX manual: o cliente paga na chave da Arena. Confira o extrato e clique em <b>Marcar pago</b>. Reserva que passou do prazo sem pagamento aparece como <i>expirada</i> e libera o horário.</div>
 
-  <section id="aba-agenda">
-    <div class="card isentar"><b>🎾 Vai jogar e é dono?</b> <small class="vazio">Se te colocaram como pagador numa reserva dividida, cole aqui o link do PIX que mandaram pra você. Para a galera aparece como pago, igual aos outros; aqui no painel fica marcado que foi dono, sem PIX.</small>
-      <div class="isl"><input id="is-link" placeholder="reservas.arenakanoa.com.br/parte/..."><button class="b pri" id="is-btn" type="button">Marcar como pago (sou dono)</button></div><div class="msg" id="is-msg"></div></div>
+  <section id="aba-agenda" hidden>
     <div class="busca"><input id="busca" type="search" placeholder="🔎 Procurar reserva por nome, telefone ou pagador (inclui as antigas)"></div>
     <div class="resumo" id="resumo"></div>
     <div id="lista"></div>
@@ -172,7 +170,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
     <div class="card dia" id="cal-dia" hidden></div>
   </section>
 
-  <section id="aba-nova" hidden>
+  <section id="aba-nova">
+    <div class="card isentar"><b>🎾 Vai jogar e é dono?</b> <small class="vazio">Se te colocaram como pagador numa reserva dividida, cole aqui o link do PIX que mandaram pra você. Para a galera aparece como pago, igual aos outros; aqui no painel fica marcado que foi dono, sem PIX.</small>
+      <div class="isl"><input id="is-link" placeholder="reservas.arenakanoa.com.br/parte/..."><button class="b pri" id="is-btn" type="button">Marcar como pago (sou dono)</button></div><div class="msg" id="is-msg"></div></div>
     <div class="card">
       <p class="vazio" style="margin-top:0">Para reservas combinadas por fora (telefone, pessoalmente) ou para bloquear horários. O PIX, quando escolhido, sai pelo Mercado Pago e confirma sozinho.</p>
       <form id="f-nova">
@@ -387,7 +387,7 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
 let souDono = false;
 async function abrir() {
   $('#tela-login').hidden = true;
-  try { const eu = await api('/admin/api/eu'); souDono = !!eu.dono; document.querySelectorAll('.so-dono').forEach((x) => x.hidden = !souDono); $('#eu-nome').textContent = eu.nome; $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); $('#app').hidden = false; } catch (e) { if (e.message !== 'login') alert(e.message); }
+  try { const eu = await api('/admin/api/eu'); souDono = !!eu.dono; document.querySelectorAll('.so-dono').forEach((x) => x.hidden = !souDono); $('#eu-nome').textContent = eu.nome; $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); carregaDia(); $('#app').hidden = false; } catch (e) { if (e.message !== 'login') alert(e.message); }
 }
 
 // ---------- agenda ----------
@@ -424,7 +424,7 @@ async function isentar(confirmaGrupo) {
     const j = await api('/admin/api/isentar', { method: 'POST', body: JSON.stringify({ link, confirmaGrupo }) });
     m.className = 'msg ok';
     m.textContent = j.ja ? `${j.nome} já estava quitado nessa reserva.` : `✅ Pronto: ${j.nome} aparece como pago para a galera (${brl(j.valor)}, sem PIX) · ${fmtDia(j.reserva.data)} ${j.reserva.inicio}–${j.reserva.fim} · reserva de ${j.reserva.resp}`;
-    $('#is-link').value = ''; carregarAgenda();
+    $('#is-link').value = '';
   } catch (e) {
     if (e.codigo === 'grupo' && confirm(e.message)) return isentar(true);
     m.className = 'msg err'; m.textContent = e.message;
