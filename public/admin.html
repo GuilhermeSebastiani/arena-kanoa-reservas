@@ -124,6 +124,17 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .pagadores .pg{display:grid;grid-template-columns:1fr 130px 36px;gap:8px;margin-top:6px;align-items:center}
 .chips-donos button.trava{cursor:default}.chips-donos button.trava::after{content:' 🔒';font-size:11px}
 .pagadores .pg.dono .resp-nome{background:#E3F4EC;color:#14613F}.pagadores .pg.dono .pago{font-size:13px;font-weight:800;color:#14613F;align-self:center}
+.dv-chk{display:flex;gap:10px;align-items:flex-start;background:#FDF3E7;border:2px solid #F3D9B8;border-radius:14px;padding:12px;margin:10px 0 4px;cursor:pointer;font-weight:600}
+.dv-chk input{width:20px!important;height:20px;margin-top:2px;flex:none;accent-color:#F46A18}
+.dv-chk small{display:block;font-weight:500;color:#746653;font-size:12px}
+.pagadores .pl{display:grid;grid-template-columns:28px 1fr 1fr 96px;gap:8px;margin-top:6px;align-items:center}
+.pagadores .pl .n{font-weight:900;color:#B08B5B;text-align:center}
+.pagadores .pl .fixo{padding:11px 12px;border-radius:12px;background:#F4EEE2;font-weight:800}
+.pagadores .pl .v{text-align:right;font-weight:900;white-space:nowrap}
+.pagadores .pl.dono .fixo{background:#E3F4EC;color:#14613F}.pagadores .pl.dono .v{color:#14613F;font-size:13px}
+.pagadores .pl input{margin:0}
+.pagadores .pl input.b{background:#FFFDF9;border-style:dashed}
+@media (max-width:640px){.pagadores .pl{grid-template-columns:22px 1fr 1fr;}.pagadores .pl .v{grid-column:2/4;text-align:left;font-size:13px;margin-top:-4px}}
 .pagadores .pg .resp-nome{padding:11px 12px;border-radius:12px;background:#F4EEE2;font-weight:800}
 .pagadores .pg button{border:0;background:#FBE3E1;color:#B3261E;border-radius:10px;height:38px;font-weight:900;cursor:pointer}
 .pagadores .mais{margin-top:8px;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:8px 12px;font-weight:800;cursor:pointer}
@@ -227,9 +238,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
           </div>
           <div class="conta" id="n-conta"></div>
           <div class="pagadores" id="n-pagadores">
-            <label style="margin-top:10px">PIX separado por pagador <small class="vazio">opcional · dá para juntar 2 ou mais pessoas num PIX só. Vazio = um PIX só.</small></label>
+            <div id="n-pg-donos"></div>
+            <label class="dv-chk"><input type="checkbox" id="n-div"> <span><b>Dividir o PIX com a galera</b> 💸<small>cada um recebe o seu link de PIX. Sem marcar, sai um PIX só no nome do responsável.</small></span></label>
             <div id="n-pg-lista"></div>
-            <button type="button" class="mais" id="n-pg-mais">+ Adicionar pagador</button>
             <div class="sit" id="n-pg-sit"></div>
           </div>
         </div>
@@ -663,6 +674,8 @@ document.querySelectorAll('[data-esp]').forEach((b) => b.onclick = () => { nv.es
 const deQuadra = () => { const t = $('#n-tipo').value; return t === 'quadra' || (t === 'bloqueio' && nv.alvo === 'quadras'); };
 async function carregaDia() {
   try { nv.dia = await api(`/admin/api/dia?data=${$('#n-data').value}`); } catch { nv.dia = null; }
+  // não carregou (ex.: servidor reiniciando): tenta de novo e deixa um botão para recarregar
+  if (!nv.dia) { $('#n-grade').innerHTML = '<button type="button" class="mais" id="n-grade-rec" style="grid-column:1/-1">Não carregou os horários. Toque para tentar de novo</button>'; $('#n-grade-rec').onclick = carregaDia; clearTimeout(carregaDia._t); if (!$('#app').hidden) carregaDia._t = setTimeout(() => { if (!nv.dia) carregaDia(); }, 3000); return; }
   horasPadrao(); renderGrade(); conta();
 }
 // horários já preenchidos (dá para mudar): evento da arena 07–23; quiosque na semana 17–23, no fim de semana/feriado 07–23
@@ -699,7 +712,8 @@ function ajustaForm() {
 }
 // tabela das quadras igual à do site: toque no começo e depois no fim; toque na outra quadra para pegar as duas
 function renderGrade() {
-  if (!deQuadra() || !nv.dia) { $('#n-grade').innerHTML = ''; return; }
+  if (!deQuadra()) { $('#n-grade').innerHTML = ''; return; }
+  if (!nv.dia) return;
   const g = nv.dia.grade; const p = nv.dia.passo || 30;
   const porM = {}; g.forEach((l) => porM[mins(l.hora)] = l);
   const celula = (m, q) => {
@@ -740,7 +754,6 @@ function conta() {
   const el = $('#n-conta'); if (!el) return;
   $('#n-pagadores').hidden = !['total', 'receber'].includes($('#n-pag').value);
   if ($('#n-quem-box').hidden) { el.innerHTML = ''; return; }
-  linhaResp();
   const total = valorBase(); const N = Number($('#n-jog').value) || 0;
   if (!total) { el.innerHTML = 'Escolha o horário para ver o valor.'; return; }
   if (!N) { el.innerHTML = `Valor: <b>${brl2(total)}</b>. Informe quantas pessoas vão jogar para descontar a parte de quem não paga.`; return; }
@@ -748,57 +761,70 @@ function conta() {
   sitPagadores(por, pag);
   el.innerHTML = `${brl2(total)} ÷ ${N} = <b>${brl2(por)}</b> por pessoa${donos.length ? ` · ${donos.join(' e ')} já conta${donos.length > 1 ? 'm' : ''} como pago${donos.length > 1 ? 's' : ''} (dono${donos.length > 1 ? 's' : ''})` : ''}<br>${pag > 0 ? `PIX de <b>${brl2(cobra)}</b> (${pag} pessoa${pag > 1 ? 's' : ''})` : 'Ninguém paga: fica sem cobrança.'}`;
 }
-// pagadores: cada linha vira um PIX (nome + quantas pessoas esse PIX cobre)
-function linhaPg(nome = '', pessoas = 1) {
-  const d = document.createElement('div'); d.className = 'pg';
-  d.innerHTML = `<input placeholder="ex: Fulano e Ciclano" value="${esc(nome)}"><select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select><button type="button" title="Tirar">✕</button>`;
-  const [inp, sel, bt] = d.children;
-  inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && sel.value === '1' && !inp.dataset.mexeu) sel.value = String(Math.min(sel.options.length, inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length)); conta(); };
-  sel.onchange = () => { inp.dataset.mexeu = '1'; conta(); };
-  bt.onclick = () => { d.remove(); conta(); };
-  $('#n-pg-lista').appendChild(d); return d;
-}
-$('#n-pg-mais').onclick = () => { linhaPg().querySelector('input').focus(); conta(); };
+// pagadores: uma linha por PIX. Cada linha tem 1 nome e uma 2ª lacuna opcional (2 pessoas no mesmo PIX).
+// Preencher a 2ª lacuna tira uma linha do fim (já são 2 pessoas naquele PIX). Linha sem nome fica no PIX do responsável.
+nv.pg = []; nv.respB = '';
 function nomeResp() { return euSouResp() ? meuDono : $('#n-resp').value.trim(); }
-// linha fixa do responsável no topo da lista (some se ele é dono e não paga)
-function linhaResp() {
-  // donos que jogam aparecem na lista já como pagos (não contam na soma)
-  document.querySelectorAll('#n-pg-lista .pg.dono').forEach((x) => x.remove());
-  [...nv.donos].reverse().forEach((n) => { const x = document.createElement('div'); x.className = 'pg dono'; x.innerHTML = `<div class="resp-nome">✅ ${esc(n)}</div><span class="pago">pago (dono)</span><span></span>`; $('#n-pg-lista').prepend(x); });
-  const nome = nomeResp(); let d = $('#n-pg-lista .pg.resp');
-  const outros = document.querySelectorAll('#n-pg-lista .pg:not(.resp):not(.dono)').length;
-  const precisa = nome && !nv.donos.includes(nome) && outros > 0;
-  if (!precisa) { if (d) d.remove(); return; }
-  if (!d) {
-    d = document.createElement('div'); d.className = 'pg resp';
-    d.innerHTML = `<div class="resp-nome"></div><select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}">${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select><span></span>`;
-    d.children[1].onchange = () => { d.dataset.mexeu = '1'; conta(); };
-    const ult = [...document.querySelectorAll('#n-pg-lista .pg.dono')].pop();
-    if (ult) ult.after(d); else $('#n-pg-lista').prepend(d);
+const respPaga = () => { const n = nomeResp(); return !!n && !nv.donos.includes(n); };
+function ajustaLinhas(P) {
+  let livres = P - (respPaga() ? 1 + (nv.respB ? 1 : 0) : 0);
+  if (livres < 0) { nv.respB = ''; livres = P - (respPaga() ? 1 : 0); }
+  const soma = () => nv.pg.reduce((t, x) => t + 1 + (x.b ? 1 : 0), 0);
+  while (soma() > livres && nv.pg.length) {
+    const k = [...nv.pg.keys()].reverse().find((i) => !nv.pg[i].a && !nv.pg[i].b);
+    if (k !== undefined) nv.pg.splice(k, 1); else { const u = nv.pg[nv.pg.length - 1]; if (u.b) u.b = ''; else nv.pg.pop(); }
   }
-  d.children[0].textContent = nome;
+  while (soma() < livres) nv.pg.push({ a: '', b: '' });
 }
-function pagadores() {
-  const rows = [...document.querySelectorAll('#n-pg-lista .pg:not(.dono)')].map((d) => ({ nome: d.classList.contains('resp') ? d.children[0].textContent.trim() : d.children[0].value.trim(), pessoas: Number(d.children[1].value) })).filter((x) => x.nome);
-  return rows;
-}
-function opcoesPessoas(sel, max) {
-  const atual = Number(sel.value) || 1; max = Math.max(1, Math.min(40, max || 6));
-  if (sel.options.length === max) return;
-  sel.innerHTML = Array.from({ length: max }, (_, k) => `<option value="${k + 1}">${k + 1} pessoa${k ? 's' : ''}</option>`).join('');
-  sel.value = String(Math.min(atual, max));
-}
+let pgSig = '';
 function sitPagadores(por, pag) {
-  linhaResp();
-  document.querySelectorAll('#n-pg-lista select').forEach((x) => opcoesPessoas(x, pag || 6));
-  const el = $('#n-pg-sit'); const ps = pagadores();
-  $('#n-pagadores').hidden = !['total', 'receber'].includes($('#n-pag').value);
-  if (!ps.length || !por) { el.innerHTML = ''; return; }
-  const soma = ps.reduce((t, x) => t + x.pessoas, 0);
-  const lista = ps.map((x) => `${esc(x.nome)}: <b>${brl2(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ');
-  el.innerHTML = soma === pag ? `✅ ${lista}` : `<span style="color:#B3261E;font-weight:800">Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pag} pagando.</span><br>${lista}`;
+  const brlx = (n) => brl2(Math.round(por * n * 100) / 100);
+  $('#n-pg-donos').innerHTML = nv.donos.slice(0, Number($('#n-jog').value) || 0).map((n) => `<div class="pl dono"><span class="n">✅</span><div class="fixo" style="grid-column:span 2">${esc(n)}</div><span class="v">pago (dono)</span></div>`).join('');
+  const lista = $('#n-pg-lista'); const sit = $('#n-pg-sit');
+  if (!pag) { lista.innerHTML = ''; sit.innerHTML = ''; pgSig = ''; $('#n-div').parentElement.hidden = true; return; }
+  $('#n-div').parentElement.hidden = pag < 2;
+  if (!$('#n-div').checked || pag < 2) {
+    lista.innerHTML = ''; pgSig = '';
+    const quem = respPaga() ? nomeResp() : 'Galera';
+    sit.innerHTML = `PIX único: <b>${esc(quem)}</b> · ${brlx(pag)} (${pag} pessoa${pag > 1 ? 's' : ''})`;
+    return;
+  }
+  ajustaLinhas(pag);
+  const temResp = respPaga();
+  const sig = JSON.stringify([temResp, nomeResp(), !!nv.respB, nv.pg.map((x) => !!x.b), por]);
+  if (sig !== pgSig) {
+    pgSig = sig; let i = 0;
+    let h = temResp ? `<div class="pl" data-resp><span class="n">${++i}</span><div class="fixo">${esc(nomeResp())}</div><input class="b" data-b="resp" placeholder="+ mais alguém no mesmo PIX" value="${esc(nv.respB)}"><span class="v">${brlx(nv.respB ? 2 : 1)}</span></div>` : '';
+    h += nv.pg.map((x, k) => `<div class="pl"><span class="n">${++i}</span><input data-a="${k}" placeholder="Nome" value="${esc(x.a)}"><input class="b" data-b="${k}" placeholder="+ mais alguém no mesmo PIX" value="${esc(x.b)}"><span class="v">${brlx(x.b ? 2 : 1)}</span></div>`).join('');
+    const foco = document.activeElement && lista.contains(document.activeElement) ? [document.activeElement.dataset.a ?? null, document.activeElement.dataset.b ?? null] : null;
+    lista.innerHTML = h;
+    lista.querySelectorAll('[data-a]').forEach((inp) => inp.oninput = () => { nv.pg[+inp.dataset.a].a = inp.value; resumoPg(por); });
+    lista.querySelectorAll('[data-b]').forEach((inp) => inp.oninput = () => {
+      const k = inp.dataset.b; const antes = k === 'resp' ? !!nv.respB : !!nv.pg[+k].b;
+      if (k === 'resp') nv.respB = inp.value.trim() ? inp.value : ''; else nv.pg[+k].b = inp.value.trim() ? inp.value : '';
+      if (antes !== !!inp.value.trim()) { conta(); const el = lista.querySelector(`[data-b="${k}"]`); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } else resumoPg(por);
+    });
+    if (foco) { const el = lista.querySelector(foco[0] !== null ? `[data-a="${foco[0]}"]` : `[data-b="${foco[1]}"]`); if (el) el.focus(); }
+  }
+  resumoPg(por);
 }
-$('#n-jog').oninput = conta; $('#n-resp').addEventListener('input', conta); $('#n-valor').oninput = conta;
+function resumoPg(por) {
+  const ps = pagadores(); const sem = nv.pg.filter((x) => !x.a.trim()).length;
+  $('#n-pg-sit').innerHTML = `${ps.length} PIX: ${ps.map((x) => `${esc(x.nome)} <b>${brl2(Math.round(por * x.pessoas * 100) / 100)}</b>`).join(' · ')}${sem ? `<br><small class="vazio">${sem} linha${sem > 1 ? 's' : ''} sem nome: ${sem > 1 ? 'ficam' : 'fica'} no PIX ${respPaga() ? 'do responsável' : 'da galera'}.</small>` : ''}`;
+}
+// o que vai para o servidor: cada PIX com o nome (ou "Fulano e Ciclano") e quantas pessoas cobre
+function pagadores() {
+  if (!$('#n-div').checked) return [];
+  const N = Number($('#n-jog').value) || 0; const pag = N - nv.donos.slice(0, N).length; if (pag < 2) return [];
+  const out = []; let soltas = 0;
+  const junta = (a, b) => [a, b].map((x) => String(x || '').trim()).filter(Boolean);
+  if (respPaga()) out.push({ nome: junta(nomeResp(), nv.respB).join(' e '), nomes: junta(nomeResp(), nv.respB), pessoas: nv.respB ? 2 : 1 });
+  for (const x of nv.pg) { const n = junta(x.a, x.b); if (!x.a.trim()) { soltas += 1 + (x.b ? 1 : 0); continue; } out.push({ nome: n.join(' e '), nomes: n, pessoas: n.length }); }
+  if (soltas) { if (out.length && respPaga()) out[0].pessoas += soltas; else out.push({ nome: 'Galera', nomes: [], pessoas: soltas }); }
+  return out;
+}
+$('#n-div').onchange = () => { pgSig = ''; conta(); };
+$('#n-jog').oninput = conta; $('#n-resp').addEventListener('input', () => { pgSig = ''; conta(); }); $('#n-valor').oninput = conta;
 $('#n-tipo').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; opcoes(true); ajustaForm(); };
 $('#n-data').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; carregaDia(); };
 ajustaForm(); carregaDia();
@@ -850,7 +876,7 @@ function linksPartes(r) {
   $('#n-copiar-grupo').onclick = () => navigator.clipboard.writeText(r.mensagemGrupo).then(() => $('#n-copiar-grupo').textContent = 'Mensagem copiada! Cole no grupo');
 }
 function limpaNova(data) {
-  $('#n-pg-lista').innerHTML = '';
+  $('#n-pg-lista').innerHTML = ''; nv.pg = []; nv.respB = ''; pgSig = ''; $('#n-div').checked = false;
   ['#n-valor', '#n-resp', '#n-tel', '#n-obs', '#n-obs2', '#n-jog'].forEach((k) => $(k).value = '');
   $('#n-fixo').checked = false; nv.ini = null; nv.fim = null; nv.quadras = []; nv.donos = [];
   document.querySelectorAll('[data-dono]').forEach((b) => b.setAttribute('aria-pressed', 'false'));

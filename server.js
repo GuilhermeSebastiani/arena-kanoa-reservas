@@ -855,13 +855,13 @@ async function criarReservaAdmin(b, eu) {
     r.obs = [`${N} jogador${N > 1 ? 'es' : ''} · ${reais(porPessoa)} por pessoa (total ${reais(total)})${donos.length ? ` · donos que jogam (sem PIX): ${donos.join(', ')}` : ''}`, r.obs].filter(Boolean).join(' | ');
     if (r.valor <= 0) pagamento = 'sem';
     // PIX separado por pagador (casal junto num PIX só, os outros cada um o seu)
-    const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 60), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)) })).filter((x) => x.nome);
+    const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 60), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)), nomes: (Array.isArray(x.nomes) ? x.nomes : []).map((n) => String(n || '').trim().slice(0, 40)).filter(Boolean).slice(0, 6) })).filter((x) => x.nome);
     if (['total', 'receber'].includes(pagamento) && (ps.length || donos.length)) {
       const soma = ps.reduce((t, x) => t + x.pessoas, 0);
       if (ps.length && soma !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
       // sem pagadores separados: um PIX só para o restante, no nome do responsável
       const pagam = ps.length ? ps : [{ nome: r.resp && !donos.includes(r.resp) ? r.resp : 'Galera', pessoas: pagantes }];
-      r.partes = pagam.map((x) => ({ nome: x.nome, pessoas: x.pessoas, valor: L.round2(porPessoa * x.pessoas), status: 'pendente' }));
+      r.partes = pagam.map((x) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes && x.nomes.length ? { nomes: x.nomes } : {}), valor: L.round2(porPessoa * x.pessoas), status: 'pendente' }));
       // donos que jogam entram na lista já como pagos (para a galera aparece "pago", aqui fica "isento")
       const agora = agoraISO();
       for (const d of donos) r.partes.push({ nome: d, pessoas: 1, valor: porPessoa, status: 'isento', pagoEm: agora, dono: d });
