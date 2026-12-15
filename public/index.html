@@ -323,6 +323,8 @@ textarea{min-height:90px;resize:vertical}
 .partes .grupo{display:block;width:100%;margin-top:10px;padding:10px;background:#1E8A5F;color:#fff;border:0;font-size:14px}
 .partes .restante{margin-top:12px;background:#FDE7D8;border-radius:14px;padding:12px;text-align:center}
 .partes .restante img,.partes .restante .qrr{margin:8px auto;display:block}
+.partes .pg-a{border:0;background:#F46A18;color:#fff;border-radius:99px;padding:5px 12px;font-size:12px;font-weight:800;text-decoration:none}
+.partes .meulink{display:block;width:100%;margin-top:10px;padding:10px;border:2px solid #1E8A5F;background:#fff;color:#14613F;border-radius:99px;font-weight:800;font-size:14px}
 .partes .minha{display:block;margin-top:10px;text-align:center;background:#F46A18;color:#fff;border-radius:99px;padding:10px;font-weight:800;text-decoration:none}
 .btn.sec{background:#F1E8DC;color:#4D3E2F;border:1px solid #E0D2BF;box-shadow:none}
 .btn.sec:hover:not(:disabled){background:#E9DDCD;box-shadow:0 7px 16px rgba(45,32,19,.08)}
@@ -639,6 +641,8 @@ async function iniciar() {
   if (qData) { st.ano = Number(qData.slice(0, 4)); st.mes = Number(qData.slice(5, 7)); }
   const mSal = location.pathname.match(/^\/saldo\/([\w-]{36})$/);
   if (mSal) { try { const r = await api(`/api/saldo/${mSal[1]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
+  const mAc = location.pathname.match(/^\/acompanhar\/([\w-]{36})$/);
+  if (mAc) { try { return mostrarAcompanhar(await api(`/api/reservas/${mAc[1]}`)); } catch { return mostrarExpirou(); } }
   const mPar = location.pathname.match(/^\/parte\/([\w-]{36})\/(\d{1,2})$/);
   if (mPar) { try { const r = await api(`/api/parte/${mPar[1]}/${mPar[2]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
   const mPag = location.pathname.match(/^\/pagar\/([\w-]{36})$/);
@@ -1228,22 +1232,27 @@ $('#dv-n').oninput = dvConta; $('#nome').addEventListener('input', () => { if (d
 $('#dv-mais').onclick = () => { dvLinha().querySelector('input').focus(); dvConta(); };
 function msgGrupoSite(r) {
   const p = r.partes; const onde = `${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : 'Quadra'} · ${fmtData(r.data)} · ${r.inicio} às ${r.fim}`;
-  return [`🎾 ${onde}`, `${brl(p.porPessoa)} por pessoa · PIX de cada um (toque no link para pagar):`, ...p.lista.filter((x) => !x.restante).map((x) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${x.i}`}`)].join('\n');
+  return [`🎾 ${onde}`, `${brl(p.porPessoa)} por pessoa · PIX de cada um (toque no link para pagar):`, ...p.lista.filter((x) => !x.restante).map((x) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${x.i}`}`), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
 }
-function renderPartes(r, el) {
+function renderPartes(r, el, vis) {
   const p = r.partes; if (!p) { el.hidden = true; el.innerHTML = ''; return; }
+  if (vis === undefined) vis = !!r.parte;
+  const meu = r.parte ? r.parte.i : vis ? -1 : 0;
   const prazo = p.prazo ? new Date(p.prazo).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
   const rest = p.lista.find((x) => x.restante && x.status === 'pendente');
   const pend = p.lista.filter((x) => !x.restante && x.status === 'pendente');
-  let h = `<h4>Pagamento dividido · ${brl(p.porPessoa)} por pessoa</h4><ul>${p.lista.filter((x) => !x.restante).map((x) => `<li><span class="${x.status === 'pago' ? 'pago' : x.status === 'transferida' ? 'tr' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'transferida' ? '↪' : '⏳'} ${x.i === 0 ? 'Você' : escH(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status === 'pendente' && x.i > 0 ? `<button type="button" data-cpl="${x.i}">Copiar link</button>` : ''}</li>`).join('')}</ul>`;
-  if (pend.length && !rest) h += `<button type="button" class="grupo" id="cp-grupo">Copiar mensagem para o grupo</button>`;
+  let h = `<h4>${vis ? 'Quem já pagou' : 'Pagamento dividido'} · ${brl(p.porPessoa)} por pessoa</h4><ul>${p.lista.filter((x) => !x.restante).map((x) => `<li><span class="${x.status === 'pago' ? 'pago' : x.status === 'transferida' ? 'tr' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'transferida' ? '↪' : '⏳'} ${x.i === meu ? 'Você' : escH(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status === 'pendente' && x.i !== meu ? (vis ? `<a class="pg-a" href="/parte/${r.id}/${x.i}">Pagar</a>` : `<button type="button" data-cpl="${x.i}">Copiar link</button>`) : ''}</li>`).join('')}</ul>`;
+  if (pend.length && !rest && !vis) h += `<button type="button" class="grupo" id="cp-grupo">Copiar mensagem para o grupo</button>`;
+  if (vis && rest) h += `<div class="nota" style="margin-top:8px">O prazo da galera acabou: o que faltava (${brl(rest.valor)}) ficou com quem reservou.</div>`;
+  if (!vis) h += `<button type="button" class="meulink" id="meu-link">📲 Mandar o link desta reserva pro meu WhatsApp</button><div class="nota" style="margin-top:6px">Assim você acompanha quem pagou de qualquer celular, mesmo se fechar esta página.</div>`;
   if (r.status === 'confirmada' && pend.length && prazo) h += `<div class="nota" style="margin-top:8px">A quadra já é sua! A galera tem até as <b>${prazo}</b> para pagar. Depois disso, o que faltar aparece aqui para você.</div>`;
-  if (r.status === 'confirmada' && p.lista[0].status === 'pendente') h += `<a class="minha" href="/parte/${r.id}/0">Pagar a minha parte (${brl(p.lista[0].valor)})</a>`;
+  if (!vis && r.status === 'confirmada' && p.lista[0].status === 'pendente') h += `<a class="minha" href="/parte/${r.id}/0">Pagar a minha parte (${brl(p.lista[0].valor)})</a>`;
   const amigos = rest ? (rest.deI || []).filter((i) => i > 0).map((i) => p.lista[i].nome) : [];
   const comMinha = rest && (rest.deI || []).includes(0);
-  if (rest) h += `<div class="restante"><b>Faltam ${brl(rest.valor)}${amigos.length ? ' dos seus amigos' : ''}</b><br><small>${amigos.length ? `${amigos.map(escH).join(', ')} não pagaram a tempo.` : ''}${comMinha ? ' Inclui a sua parte.' : ''} Como responsável, pague o restante aqui:</small>${rest.qr ? `<img src="data:image/png;base64,${rest.qr}" width="200" height="200" alt="QR Code do PIX">` : '<div class="qrr" id="qr-rest"></div>'}<button type="button" class="btn" id="cp-rest" style="width:100%">Copiar código PIX</button></div>`;
+  if (rest && !vis) h += `<div class="restante"><b>Faltam ${brl(rest.valor)}${amigos.length ? ' dos seus amigos' : ''}</b><br><small>${amigos.length ? `${amigos.map(escH).join(', ')} não pagaram a tempo.` : ''}${comMinha ? ' Inclui a sua parte.' : ''} Como responsável, pague o restante aqui:</small>${rest.qr ? `<img src="data:image/png;base64,${rest.qr}" width="200" height="200" alt="QR Code do PIX">` : '<div class="qrr" id="qr-rest"></div>'}<button type="button" class="btn" id="cp-rest" style="width:100%">Copiar código PIX</button></div>`;
   el.innerHTML = h; el.hidden = false;
   el.querySelectorAll('[data-cpl]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(`${location.origin}/parte/${r.id}/${b.dataset.cpl}`).then(() => b.textContent = 'Copiado!'));
+  if (el.querySelector('#meu-link')) el.querySelector('#meu-link').onclick = () => { const txt = `Minha reserva na Arena Kanoa (${fmtData(r.data)}, ${r.inicio} às ${r.fim}). Acompanhar quem pagou: ${location.origin}/acompanhar/${r.id}`; window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank'); };
   if ($('#cp-grupo')) $('#cp-grupo').onclick = () => navigator.clipboard.writeText(msgGrupoSite(r)).then(() => $('#cp-grupo').textContent = 'Mensagem copiada! Cole no grupo');
   if (rest) {
     if (!rest.qr && rest.copia && window.QRCode) { try { new QRCode(el.querySelector('#qr-rest'), { text: rest.copia, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M }); } catch {} }
@@ -1284,8 +1293,8 @@ function resumoReserva(r) {
   }
   const quando = r.tipo === 'evento' && r.fixo && r.fixo.datas.length > 1 ? `<div><b>${r.fixo.datas.map((x) => fmtData(x.data)).join('<br>')}</b></div>` : `<div><b>${fmtData(r.data)}</b></div>`;
   const oque = r.tipo === 'quadra' ? `<div>${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : `${r.quadras} quadra${r.quadras>1?'s':''}`} · ${r.inicio} às ${r.fim}</div>` : `<div>Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'}</div>`;
-  if (r.partes) return quando + oque + `<div>Total ${brl(r.valor)} · dividido entre a galera</div>`;
   if (r.parte) return quando + oque + `<div>${escH(r.parte.nome)}${r.parte.pessoas > 1 ? ` (${r.parte.pessoas} pessoas)` : ''}: <b>${brl(r.valorPix)}</b></div>`;
+  if (r.partes) return quando + oque + `<div>Total ${brl(r.valor)} · dividido entre a galera</div>`;
   if (r.saldo) return quando + oque + `<div>Restante do evento: <b>${brl(r.valorPix)}</b> (total ${brl(r.valor)})</div>`;
   const val = r.valorPix < r.valor ? `<div>Sinal: <b>${brl(r.valorPix)}</b> · restante ${brl(r.valor - r.valorPix)} no dia</div><div class="nota nota-sinal">Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</div>` : `<div>Valor: <b>${brl(r.valor)}</b></div>`;
   return quando + oque + val;
@@ -1360,15 +1369,28 @@ function contatos(r, pago) {
 }
 
 function mostrarOk(r) {
-  clearInterval(poll); clearInterval(tick); guarda.set(r.partes && r.partes.lista.some((x) => x.status === 'pendente') ? r.id : null);
+  clearInterval(poll); clearInterval(tick); guarda.set(!r.parte && r.partes && r.partes.lista.some((x) => x.status === 'pendente') ? r.id : null);
   ['#passo-escolha', '#passo-pix', '#passo-expirou'].forEach((s) => $(s).hidden = true);
   $('#passo-ok').hidden = false; atualizaBarra();
   $('#passo-ok h3').textContent = r.parte ? 'PIX recebido! Bom jogo 🎾' : r.saldo ? 'Restante pago! Evento quitado' : 'Reserva confirmada!';
   $('#resumo-ok').innerHTML = resumoReserva(r);
   renderPartes(r, $('#partes-ok'));
-  if (r.partes && r.partes.lista.some((x) => x.status === 'pendente')) { $('#passo-ok h3').textContent = 'Quadra reservada!'; clearInterval(poll); poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); $('#resumo-ok').innerHTML = resumoReserva(n); renderPartes(n, $('#partes-ok')); if (!n.partes.lista.some((x) => x.status === 'pendente')) { clearInterval(poll); $('#passo-ok h3').textContent = 'Tudo pago! Bom jogo 🎾'; } } catch {} }, 8000); }
+  if (r.partes && r.partes.lista.some((x) => x.status === 'pendente')) { if (!r.parte) $('#passo-ok h3').textContent = 'Quadra reservada!'; clearInterval(poll); poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); if (r.parte) n.parte = r.parte; $('#resumo-ok').innerHTML = r.parte ? resumoReserva({ ...n, partes: undefined }) : resumoReserva(n); renderPartes(n, $('#partes-ok'), !!r.parte); if (!n.partes.lista.some((x) => x.status === 'pendente')) { clearInterval(poll); $('#passo-ok h3').textContent = 'Tudo pago! Bom jogo 🎾'; } } catch {} }, 8000); }
   $('#contatos-ok').innerHTML = contatos(r, true);
   window.scrollTo({ top: 0 });
+}
+function mostrarAcompanhar(r) {
+  clearInterval(poll); clearInterval(tick);
+  ['#passo-escolha', '#passo-pix', '#passo-expirou'].forEach((s) => $(s).hidden = true);
+  $('#passo-ok').hidden = false; atualizaBarra();
+  const tudo = r.partes && !r.partes.lista.some((x) => x.status === 'pendente');
+  $('#passo-ok .big').textContent = r.status === 'confirmada' ? '✅' : r.status === 'pendente' ? '⏳' : '❌';
+  $('#passo-ok h3').textContent = r.status === 'pendente' ? 'Esperando o primeiro PIX' : r.status === 'confirmada' ? (tudo || !r.partes ? 'Reserva confirmada!' : 'Quadra reservada!') : 'Reserva cancelada';
+  $('#resumo-ok').innerHTML = resumoReserva(r);
+  renderPartes(r, $('#partes-ok'), true);
+  $('#contatos-ok').innerHTML = '';
+  window.scrollTo({ top: 0 });
+  if (r.partes && !tudo && ['pendente', 'confirmada'].includes(r.status)) poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); $('#resumo-ok').innerHTML = resumoReserva(n); renderPartes(n, $('#partes-ok'), true); } catch {} }, 10000);
 }
 function mostrarExpirou() {
   clearInterval(poll); clearInterval(tick); guarda.set(null);

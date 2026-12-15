@@ -671,7 +671,8 @@ const lerPartes = (r) => { try { const a = JSON.parse(r.partes || 'null'); retur
 function textoGrupo(r, partes) {
   const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
   const linhas = [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):'];
-  partes.forEach((x, i) => linhas.push(`• ${x.nome}: ${reais(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${BASE_PUB}/parte/${r.id}/${i}`}`));
+  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}: ${reais(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${BASE_PUB}/parte/${r.id}/${i}`}`); });
+  linhas.push(`👀 Quem já pagou: ${BASE_PUB}/acompanhar/${r.id}`);
   return linhas.join('\n');
 }
 // gera (ou refaz, se venceu) o PIX de cada parte que ainda não foi paga
@@ -762,7 +763,7 @@ async function publicaParte(id, i) {
   }
   const vencido = x.status !== 'pago' && (!x.copia || (x.expira && x.expira < agoraISO()));
   return { id: r.id, tipo: 'quadra', data: r.data, inicio: r.inicio, fim: r.fim, quadras: r.quadras, quadrasNum: r.quadras_num, valor: x.valor, valorPix: x.valor,
-    parte: { i, nome: x.nome, pessoas: x.pessoas }, copia: x.status === 'pago' ? undefined : x.copia, qr: x.status === 'pago' ? undefined : x.qr,
+    parte: { i, nome: x.nome, pessoas: x.pessoas }, partes: partesPublicas(r), copia: x.status === 'pago' ? undefined : x.copia, qr: x.status === 'pago' ? undefined : x.qr,
     expiraEm: x.expira || null, status: x.status === 'pago' ? 'confirmada' : r.status === 'cancelada' ? 'cancelada' : vencido ? 'expirada' : 'pendente' };
 }
 // no dia seguinte ao jogo, avisa quem ainda não pagou (uma vez por dia, a partir das 9h)
@@ -940,7 +941,7 @@ async function rotear(req, res) {
   // acervo de fotos/vídeos e campanhas (ex.: /midia/fotos/quadra1.jpg, /promo/arenakanoa_fimdeano_01.jpg)
   if ((M === 'GET' || M === 'HEAD') && /^\/(midia|promo|img)(\/[\w-]+){0,2}\/[\w.-]+\.(jpg|png|mp4|json)$/.test(p)) return estatico(res, p.slice(1), req);
   if (M === 'GET' && p === '/saude') return send(res, 200, { ok: true });
-  if (M === 'GET' && (/^\/(pagar|saldo)\/[\w-]{36}$/.test(p) || /^\/parte\/[\w-]{36}\/\d{1,2}$/.test(p))) return estatico(res, 'index.html');
+  if (M === 'GET' && (/^\/(pagar|saldo|acompanhar)\/[\w-]{36}$/.test(p) || /^\/parte\/[\w-]{36}\/\d{1,2}$/.test(p))) return estatico(res, 'index.html');
 
   // API pública
   if (M === 'GET' && p === '/api/config') {
@@ -1270,6 +1271,15 @@ async function rotear(req, res) {
     if (M === 'DELETE' && m) {
       await salvarCfg({ ...c, fixos: (c.fixos || []).filter((f) => f.id !== m[1]) });
       return send(res, 200, { ok: true });
+    }
+    if (M === 'GET' && p === '/admin/api/busca') {
+      const t = String(q.q || '').trim().toLowerCase().slice(0, 60);
+      if (t.length < 2) return send(res, 200, { reservas: [] });
+      const dig = t.replace(/\D/g, '');
+      const rs = await db.all("SELECT * FROM reservas WHERE status <> 'expirada' ORDER BY data DESC, inicio LIMIT 3000");
+      const achou = rs.filter((r) => String(r.resp || '').toLowerCase().includes(t) || String(r.obs || '').toLowerCase().includes(t) || String(r.partes || '').toLowerCase().includes(t)
+        || (dig.length >= 4 && String(r.telefone || '').replace(/\D/g, '').includes(dig)) || r.id.startsWith(t)).slice(0, 60);
+      return send(res, 200, { reservas: achou });
     }
     if (M === 'GET' && p === '/admin/api/dia') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(q.data || '')) return erro(res, 400, 'Data inválida.');

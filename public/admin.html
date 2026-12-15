@@ -126,6 +126,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .partes-lista li{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px}
 .partes-lista .ok{color:#14613F;font-weight:800}.partes-lista .pend{color:#B3261E;font-weight:800}
 .partes-lista button{border:1px solid #E5D8BF;background:#fff;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:800;cursor:pointer}
+.busca input{width:100%;padding:12px 14px;border:2px solid #E5D8BF;border-radius:14px;font-size:15px;margin-bottom:12px;background:#fff}
 .linkpix{margin-top:12px;background:#E3F4EC;border-radius:12px;padding:12px;font-size:14px;word-break:break-all}
 .linkpix .bts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .linkpix a,.linkpix button{display:inline-block;border:0;border-radius:99px;padding:8px 14px;font-weight:800;background:#1E8A5F;color:#fff;text-decoration:none;cursor:pointer}
@@ -154,6 +155,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   <div id="aviso-manual" class="teste" hidden>PIX manual: o cliente paga na chave da Arena. Confira o extrato e clique em <b>Marcar pago</b>. Reserva que passou do prazo sem pagamento aparece como <i>expirada</i> e libera o horário.</div>
 
   <section id="aba-agenda">
+    <div class="busca"><input id="busca" type="search" placeholder="🔎 Procurar reserva por nome, telefone ou pagador (inclui as antigas)"></div>
     <div class="resumo" id="resumo"></div>
     <div id="lista"></div>
   </section>
@@ -412,6 +414,16 @@ async function carregarAgenda() {
   }).join('') : '<p class="vazio">Nenhuma reserva nos próximos 60 dias.</p>';
   bindAcoes();
 }
+let buscaT = null;
+async function buscar() {
+  const t = $('#busca').value.trim();
+  if (t.length < 2) { $('#resumo').hidden = false; return carregarAgenda(); }
+  const j = await api(`/admin/api/busca?q=${encodeURIComponent(t)}`);
+  window.__lista = j.reservas; $('#resumo').hidden = true;
+  $('#lista').innerHTML = j.reservas.length ? `<div class="card dia"><h3>${j.reservas.length} encontrada${j.reservas.length > 1 ? 's' : ''}</h3>${j.reservas.map((r) => `<div class="achado"><small class="vazio">${fmtDia(r.data)}</small>${itemReserva(r)}</div>`).join('')}</div>` : '<p class="vazio">Nada encontrado.</p>';
+  bindAcoes(buscar);
+}
+$('#busca').oninput = () => { clearTimeout(buscaT); buscaT = setTimeout(buscar, 350); };
 function historicoHtml(r) {
   if (!r.historico) return '';
   return `<ul class="hist">${String(r.historico).split('\n').map((l) => { const [qd, quem, acao] = l.split('|'); const [d, h] = qd.split(' '); const [, m, dd] = d.split('-'); return `<li>${dd}/${m} ${h || ''} · <b>${esc(quem)}</b> ${esc(acao)}</li>`; }).join('')}</ul>`;
@@ -425,7 +437,7 @@ function partesHtml(r) {
 function msgGrupo(r) {
   const ps = JSON.parse(r.partes);
   const onde = `${r.quadras_num ? nomeQ(r.quadras_num) : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
-  return [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):', ...ps.map((x, i) => `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${i}`}`)].join('\n');
+  return [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):', ...ps.map((x, i) => (x.restante || x.status === 'transferida') ? null : `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${i}`}`).filter(Boolean), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
 }
 function itemReserva(r) {
   const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}` : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`) + (r.tipo === 'quadra' ? ({ volei: ' · 🏐 Vôlei', futevolei: ' · ⚽ Futevôlei' }[r.esporte] || ' · 🎾 Beach') : '');
@@ -434,6 +446,7 @@ function itemReserva(r) {
   const pago = r.status === 'pendente' ? (r.mp_payment_id === 'partes' ? (r.valor_pix > 0 ? ` · recebido ${brl(r.valor_pix)}` : '') : r.mp_payment_id && r.valor_pix < r.valor ? ` · PIX de ${brl(r.valor_pix)} enviado` : '') : r.valor_pix && r.valor_pix < r.valor ? ` · pago ${brl(r.valor_pix)} · falta ${brl(r.valor - r.valor_pix)}` : r.valor_pix && r.valor_pix >= r.valor && r.tipo === 'evento' ? ' · quitado' : '';
   const acoes = [];
   if (['pendente','expirada'].includes(r.status)) acoes.push(`<button class="b pri" data-acao="confirmar" data-id="${r.id}">Marcar pago</button>`);
+  if (r.origem === 'site' || r.partes) acoes.push(`<button class="b" data-cp-url="${r.partes ? 'acompanhar' : 'pagar'}/${r.id}">${r.partes ? 'Link de acompanhar' : 'Link da reserva'}</button>`);
   if (r.status === 'pendente' && r.mp_payment_id && r.mp_payment_id !== 'partes' && r.origem === 'admin') acoes.push(`<button class="b" data-link="${r.id}">Copiar link do PIX</button>`);
   if (r.status === 'pendente' && $('#aviso-teste').hidden === false && (r.origem === 'site' || r.mp_payment_id)) acoes.push(`<button class="b" data-acao="simular_pago" data-id="${r.id}">Simular PIX</button>`);
   if (!['cancelada'].includes(r.status) && r.tipo !== 'bloqueio') acoes.push(`<button class="b" data-editar-valor="${r.id}" data-valor="${r.valor}">Editar valor</button>`);
@@ -453,6 +466,7 @@ function itemFixo(f) {
     <div class="acoes">${f.cedeAoEvento ? '' : `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-cancelar="${!f.cancelado}">${f.cancelado ? 'Reativar' : 'Cancelar neste dia'}</button>`}</div></div>`;
 }
 function bindAcoes(depois = carregarAgenda) {
+  document.querySelectorAll('[data-cp-url]').forEach((b) => b.onclick = () => { const l = `${location.origin}/${b.dataset.cpUrl}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Copiado!'; }, () => prompt('Link:', l)); });
   document.querySelectorAll('[data-cp-parte]').forEach((b) => b.onclick = () => { const l = `${location.origin}/parte/${b.dataset.cpParte}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Copiado!'; }, () => prompt('Link do PIX:', l)); });
   document.querySelectorAll('[data-grupo]').forEach((b) => b.onclick = () => { const r = (window.__lista || []).find((x) => x.id === b.dataset.grupo); if (r) navigator.clipboard.writeText(msgGrupo(r)).then(() => { b.textContent = 'Mensagem copiada!'; }); });
   document.querySelectorAll('[data-parte-pago]').forEach((b) => b.onclick = async () => {
