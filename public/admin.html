@@ -133,6 +133,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .barra{display:grid;grid-template-columns:110px 1fr 44px;gap:8px;align-items:center;font-size:13px;margin:4px 0}.barra i{display:block;height:12px;border-radius:6px;background:#F46A18;min-width:2px}.barra span:last-child{text-align:right;font-weight:800}
 .rank{width:100%;border-collapse:collapse;font-size:13px}.rank td,.rank th{padding:6px 4px;border-bottom:1px solid #EFE6D6;text-align:left}.rank th{font-size:11px;color:#7A6B57}.rank td.n,.rank th.n{text-align:right}
 .ex-lista{display:grid;gap:6px}.ex-g{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;background:#FBF7F0;border:1px solid #EFE6D6;border-radius:12px;padding:8px 10px}.ex-p{display:flex;align-items:center;gap:6px;font-weight:700}.ex-p input[type=checkbox]{width:18px;height:18px;accent-color:#F46A18}.ex-nome{padding:6px 8px!important;border:1px solid #E5D8BF;border-radius:8px;width:150px}.ex-v{margin-left:auto}
+.fm-it{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}.fm-it select{width:auto!important;margin:0!important}.chip-d{display:inline-block;padding:1px 6px;border-radius:6px;font-size:12px;font-weight:800;margin:1px}.chip-d.ok{background:#E3F4EC;color:#14613F}.chip-d.no{background:#FBE3E1;color:#B3261E;text-decoration:line-through}
 .relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
 .resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
@@ -289,8 +290,32 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
     <div class="card"><h2 style="margin-top:0">Horários fixos (toda semana)</h2>
       <p class="vazio" style="margin-top:0">Para cancelar um fixo só num dia, use o botão na Agenda. Aqui é para mudar o fixo de vez.</p>
       <div id="fx-lista"></div></div>
-    <div class="card">
-      <h2 style="margin-top:0" id="fx-titulo">Novo fixo</h2>
+    <div class="card" id="fm">
+      <h2 style="margin-top:0">📅 Novo fixo mensal</h2>
+      <p class="vazio" style="margin-top:0">Reserva o mês inteiro e gera o PIX (um só ou dividido com a galera), igual ao fixo do site. Pode ser qualquer dia da semana.</p>
+      <div class="grid2"><div><label>Mês</label><select id="fm-mes"></select></div><div></div></div>
+      <label>Dias e horários</label><div id="fm-itens"></div>
+      <button type="button" class="b" id="fm-add" style="margin-top:6px">+ outro dia da semana</button>
+      <div class="conta" id="fm-cot" style="margin-top:10px">Escolha o dia e o horário.</div>
+      <div class="grid2" style="margin-top:10px">
+        <div><label>Responsável <button type="button" class="b" id="fm-eu" style="padding:2px 8px;font-size:12px">sou eu</button></label><input id="fm-resp" placeholder="Nome de quem reserva"></div>
+        <div><label>Telefone (WhatsApp)</label><input id="fm-tel" inputmode="tel"></div>
+      </div>
+      <div class="grid2"><div><label>Situação</label><select id="fm-pag"><option value="total">Gerar PIX do mês</option><option value="pago">Já pago (recebido por fora)</option></select></div><div></div></div>
+      <div id="fm-div-box">
+        <label class="dv-chk"><input type="checkbox" id="fm-div"> <span><b>Dividir com a galera</b> 💸<small>cada linha é um PIX; donos marcados não pagam. Os nomes entram no ranking.</small></span></label>
+        <div id="fm-div-campos" hidden>
+          <label>Donos que jogam</label><div class="chips-donos" id="fm-donos"></div>
+          <label style="margin-top:8px">Quem paga</label><div id="fm-pgs"></div>
+          <button type="button" class="b" id="fm-pg-mais" style="margin-top:6px">+ PIX de outra pessoa</button>
+          <div class="conta" id="fm-div-sit" style="margin-top:8px"></div>
+        </div>
+      </div>
+      <button class="btn" type="button" id="fm-ok" style="margin-top:12px">Reservar o fixo</button>
+      <div class="msg" id="fm-msg"></div><div class="linkpix" id="fm-link" hidden></div>
+    </div>
+    <details class="card" id="fx-det"><summary style="cursor:pointer;font-weight:800">Fixo sem cobrança (só segura o horário toda semana, sem PIX) · editar fixos antigos</summary>
+      <h2 style="margin-top:10px" id="fx-titulo">Novo fixo sem cobrança</h2>
       <form id="f-fixo">
         <input type="hidden" id="fx-id">
         <div class="grid2">
@@ -306,7 +331,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
         <button class="btn">Salvar fixo</button> <button type="button" class="b" id="fx-cancelar" hidden style="margin-left:8px">Cancelar edição</button>
         <div class="msg" id="fx-msg"></div>
       </form>
-    </div>
+    </details>
   </section>
 
   <section id="aba-config" hidden>
@@ -437,7 +462,7 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
   if (b.dataset.aba === 'cal') carregarCal();
   if (b.dataset.aba === 'config') { carregarCfg(); carregarPromos(); }
   if (b.dataset.aba === 'usu') { carregarUsu(); carregarAvisos(); }
-  if (b.dataset.aba === 'fixos') carregarFixos();
+  if (b.dataset.aba === 'fixos') { carregarFixos(); abrirFixoMensal(); }
   if (b.dataset.aba === 'manut') abrirManut();
   if (b.dataset.aba === 'rel') carregarRel();
 });
@@ -996,7 +1021,7 @@ function ajustaForm() {
   $('#n-esp-box').hidden = t !== 'evento';
   $('#n-grade-box').hidden = !deQuadra();
   $('#n-horas').hidden = deQuadra();
-  $('#n-fixo-box').hidden = t !== 'quadra';
+  $('#n-fixo-box').hidden = true; // fixo agora é na aba Fixos
   $('#n-valor-row').hidden = (t === 'bloqueio' && nv.alvo === 'tudo') || t === 'quadra'; if (t === 'quadra') $('#n-valor').value = '';
   opcoes(); horasPadrao(); renderGrade(); conta();
 }
@@ -1243,6 +1268,74 @@ $('#pr-salvar').onclick = async () => {
 const DIAS = ['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 $('#fx-dias').innerHTML = DIAS.map((d, i) => `<label style="margin:0;display:flex;gap:4px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-weight:600"><input type="checkbox" value="${i}" style="width:auto">${d.slice(0,3)}</label>`).join('');
 let fixosAtuais = [];
+// ---------- novo fixo mensal (com PIX) ----------
+const fm = { itens: [{ dia: 1, inicio: '18:00', fim: '19:00', q: '1' }], donos: [], pgs: [], cot: null };
+const NOMES_DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const horasOpt = (v, ini) => { let h = ''; for (let t = 7 * 60 + (ini ? 0 : 30); t <= (ini ? 22 * 60 + 30 : 23 * 60); t += 30) { const x = `${String(Math.floor(t / 60)).padStart(2, '0')}:${t % 60 ? '30' : '00'}`; h += `<option ${x === v ? 'selected' : ''}>${x}</option>`; } return h; };
+function fmItens() {
+  $('#fm-itens').innerHTML = fm.itens.map((it, i) => `<div class="fm-it"><select data-k="dia" data-i="${i}">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}" ${d === it.dia ? 'selected' : ''}>${NOMES_DIA[d]}</option>`).join('')}</select>
+    <select data-k="inicio" data-i="${i}">${horasOpt(it.inicio, true)}</select><span>às</span><select data-k="fim" data-i="${i}">${horasOpt(it.fim, false)}</select>
+    <select data-k="q" data-i="${i}">${[['1', 'Quadra 1'], ['2', 'Quadra 2'], ['1,2', 'As duas']].map(([v, l]) => `<option value="${v}" ${v === it.q ? 'selected' : ''}>${l}</option>`).join('')}</select>${i ? `<button type="button" class="b dan" data-rm="${i}">✕</button>` : ''}</div>`).join('');
+  $('#fm-itens').querySelectorAll('select').forEach((x) => x.onchange = () => { const it = fm.itens[x.dataset.i]; it[x.dataset.k] = x.dataset.k === 'dia' ? Number(x.value) : x.value; fmCotar(); });
+  $('#fm-itens').querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { fm.itens.splice(Number(b.dataset.rm), 1); fmItens(); fmCotar(); });
+}
+async function fmCotar() {
+  const itens = fm.itens.map((it) => ({ dia: it.dia, inicio: it.inicio, fim: it.fim, quadras: it.q === '1,2' ? 2 : 1, quadra: it.q === '1,2' ? null : Number(it.q) }));
+  try {
+    const c = await api('/admin/api/fixo-cotar', { method: 'POST', body: JSON.stringify({ mes: $('#fm-mes').value, itens }) }); fm.cot = c;
+    $('#fm-cot').innerHTML = c.itens.map((it) => `<div><b>${NOMES_DIA[it.dia]} ${it.inicio}–${it.fim}</b> · ${it.quadras === 2 ? 'as duas quadras' : 'Quadra ' + (it.quadra || 1)}: ${it.datas.map((d) => `<span class="chip-d ${d.ok ? 'ok' : 'no'}" title="${d.ok ? 'livre' : d.motivo === 'evento' ? 'evento nesse dia' : 'ocupado'}">${d.data.slice(8)}/${d.data.slice(5, 7)}</span>`).join(' ') || '<span class="vazio">nenhuma data no mês</span>'} · <b>${brl(it.valor)}</b></div>`).join('') + `<div style="margin-top:6px">Total do mês: <b>${brl(c.total)}</b> <small class="vazio">(R$ ${String(c.valorHora).replace('.', ',')}/h por quadra · datas em vermelho estão ocupadas e não entram)</small></div>`;
+  } catch (e) { fm.cot = null; $('#fm-cot').innerHTML = `<span style="color:#B3261E">${esc(e.message)}</span>`; }
+  fmDiv();
+}
+function fmDiv() {
+  $('#fm-div-box').hidden = $('#fm-pag').value !== 'total';
+  $('#fm-div-campos').hidden = !$('#fm-div').checked;
+  $('#fm-donos').innerHTML = DONOS.map((n) => `<button type="button" data-fd="${n}" aria-pressed="${fm.donos.includes(n)}">${n}</button>`).join('');
+  $('#fm-donos').querySelectorAll('[data-fd]').forEach((b) => b.onclick = () => { const n = b.dataset.fd; fm.donos = fm.donos.includes(n) ? fm.donos.filter((x) => x !== n) : [...fm.donos, n]; fmDiv(); });
+  const total = fm.cot ? fm.cot.total : 0;
+  const N = fm.donos.length + fm.pgs.reduce((t, g) => t + g.filter((x) => x.trim()).length, 0); const por = N ? Math.round(total / N * 100) / 100 : 0;
+  $('#fm-pgs').innerHTML = fm.pgs.map((g, i) => `<div class="ex-g">${g.map((n, j) => `<input class="ex-nome" data-g="${i}" data-j="${j}" value="${esc(n)}" placeholder="Nome">`).join('')}<button type="button" class="b" data-pm="${i}">+ pessoa</button><button type="button" class="b dan" data-px="${i}">✕</button><b class="ex-v">${brl(por * g.filter((x) => x.trim()).length)}</b></div>`).join('');
+  $('#fm-pgs').querySelectorAll('.ex-nome').forEach((x) => { x.oninput = () => { fm.pgs[x.dataset.g][x.dataset.j] = x.value; fmTotais(); }; });
+  $('#fm-pgs').querySelectorAll('[data-pm]').forEach((b) => b.onclick = () => { fm.pgs[b.dataset.pm].push(''); fmDiv(); });
+  $('#fm-pgs').querySelectorAll('[data-px]').forEach((b) => b.onclick = () => { fm.pgs.splice(Number(b.dataset.px), 1); fmDiv(); });
+  fmTotais();
+}
+// só atualiza os valores (sem redesenhar a lista, para não perder o toque nos botões)
+function fmTotais() {
+  const total = fm.cot ? fm.cot.total : 0;
+  const N = fm.donos.length + fm.pgs.reduce((t, g) => t + g.filter((x) => x.trim()).length, 0); const por = N ? Math.round(total / N * 100) / 100 : 0;
+  $('#fm-pgs').querySelectorAll('.ex-g').forEach((el, i) => { const v = el.querySelector('.ex-v'); if (v && fm.pgs[i]) v.textContent = brl(por * fm.pgs[i].filter((x) => x.trim()).length); });
+  $('#fm-div-sit').innerHTML = total ? `${brl(total)} ÷ ${N || '?'} pessoa${N === 1 ? '' : 's'}${N ? ` = <b>${brl(por)}</b> cada` : ''}${fm.donos.length ? ` · ${fm.donos.join(' e ')} não paga${fm.donos.length > 1 ? 'm' : ''}` : ''}` : '';
+}
+async function abrirFixoMensal() {
+  try { const r = await api('/admin/api/fixo-meses'); $('#fm-mes').innerHTML = r.meses.map((m) => `<option value="${m}">${MES_NOME[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</option>`).join(''); } catch {}
+  fmItens(); fmCotar();
+}
+$('#fm-mes').onchange = fmCotar;
+$('#fm-add').onclick = () => { const u = fm.itens[fm.itens.length - 1]; fm.itens.push({ ...u, dia: u.dia >= 5 ? 1 : u.dia + 2 }); fmItens(); fmCotar(); };
+$('#fm-pag').onchange = fmDiv;
+$('#fm-div').onchange = () => { if ($('#fm-div').checked && !fm.pgs.length) fm.pgs.push([$('#fm-resp').value.trim()]); fmDiv(); };
+$('#fm-pg-mais').onclick = () => { fm.pgs.push(['']); fmDiv(); const ins = $('#fm-pgs').querySelectorAll('.ex-nome'); if (ins.length) ins[ins.length - 1].focus(); };
+$('#fm-eu').onclick = () => { if (!meuDono) return; $('#fm-resp').value = meuDono; $('#fm-tel').value = TEL_DONO[meuDono] || ''; };
+$('#fm-ok').onclick = async () => {
+  const pag = $('#fm-pag').value; const div = pag === 'total' && $('#fm-div').checked;
+  const pgs = fm.pgs.map((g) => g.map((x) => x.trim()).filter(Boolean)).filter((g) => g.length);
+  const partes = div ? pgs.map((g) => ({ nome: g.length > 2 ? `${g.slice(0, -1).join(', ')} e ${g[g.length - 1]}` : g.join(' e '), nomes: g, pessoas: g.length })) : [];
+  const body = { mes: $('#fm-mes').value, itens: fm.itens.map((it) => ({ dia: it.dia, inicio: it.inicio, fim: it.fim, quadras: it.q === '1,2' ? 2 : 1, quadra: it.q === '1,2' ? null : Number(it.q) })),
+    resp: $('#fm-resp').value.trim(), telefone: $('#fm-tel').value.trim(), pagamento: pag,
+    jogadores: div ? fm.donos.length + partes.reduce((t, x) => t + x.pessoas, 0) : 0, donos: div ? fm.donos : [], partes };
+  try {
+    const r = await api('/admin/api/fixo-mensal', { method: 'POST', body: JSON.stringify(body) });
+    $('#fm-msg').className = 'msg ok'; $('#fm-msg').textContent = `Fixo reservado: ${r.datas} datas · ${brl(r.total)}${r.pagamento === 'pago' ? ' (já pago)' : ''}.`;
+    const el = $('#fm-link'); el.hidden = r.pagamento === 'pago';
+    if (r.links) {
+      el.innerHTML = `<b>PIX do mês:</b><ul class="partes-lista">${r.links.map((l) => l.dono ? `<li class="ok">✅ ${esc(l.nome)} · pago (dono, sem PIX)</li>` : `<li>${esc(l.nome)}${l.pessoas > 1 ? ` (${l.pessoas})` : ''}: <b>${brl2(l.valor)}</b> <button type="button" data-cp="${l.link}">Copiar link</button></li>`).join('')}</ul><div class="bts"><button type="button" id="fm-grupo">Copiar mensagem para o grupo</button><button type="button" data-cp="${r.acompanhar}">Copiar link de quem já pagou</button></div>`;
+      $('#fm-grupo').onclick = () => navigator.clipboard.writeText(r.mensagemGrupo).then(() => $('#fm-grupo').textContent = 'Mensagem copiada!');
+    } else if (r.link) el.innerHTML = `<b>PIX de ${brl2(r.valor_pix)} gerado.</b> Link para pagar:<br>${r.link}<div class="bts"><button type="button" data-cp="${r.link}">Copiar link</button></div>`;
+    el.querySelectorAll('[data-cp]').forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.cp).then(() => b.textContent = 'Copiado!'));
+    fm.pgs = []; fm.donos = []; $('#fm-div').checked = false; fmCotar(); carregarFixos();
+  } catch (e) { $('#fm-msg').className = 'msg err'; $('#fm-msg').textContent = e.message; }
+};
 let qjAtual = {};
 async function carregarFixos() {
   const c = await api('/admin/api/config');
@@ -1279,11 +1372,11 @@ async function carregarFixos() {
     const f = fixosAtuais.find((x) => x.id === b.dataset.fxEd);
     $('#fx-id').value = f.id; $('#fx-nome').value = f.nome; $('#fx-q').value = f.quadras >= 2 ? '1,2' : (f.quadra ? String(f.quadra) : '1'); $('#fx-ini').value = f.inicio; $('#fx-fim').value = f.fim;
     document.querySelectorAll('#fx-dias input').forEach((i) => i.checked = f.dias.includes(Number(i.value)));
-    $('#fx-titulo').textContent = `Editar fixo: ${f.nome}`; $('#fx-cancelar').hidden = false;
+    $('#fx-titulo').textContent = `Editar fixo: ${f.nome}`; $('#fx-cancelar').hidden = false; $('#fx-det').open = true;
     $('#f-fixo').scrollIntoView({ behavior: 'smooth' });
   });
 }
-function limparFixo() { $('#f-fixo').reset(); $('#fx-id').value = ''; $('#fx-titulo').textContent = 'Novo fixo'; $('#fx-cancelar').hidden = true; }
+function limparFixo() { $('#f-fixo').reset(); $('#fx-id').value = ''; $('#fx-titulo').textContent = 'Novo fixo sem cobrança'; $('#fx-cancelar').hidden = true; }
 $('#fx-cancelar').onclick = limparFixo;
 async function salvarFixo(body, msgEl) {
   const r = await api('/admin/api/fixos', { method: 'POST', body: JSON.stringify(body) });

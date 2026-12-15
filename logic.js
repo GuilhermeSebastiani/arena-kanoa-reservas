@@ -289,7 +289,8 @@ function mesesFixo(cfg) {
   return [[y, m], prox].map(([a, b]) => `${a}-${String(b).padStart(2, '0')}`);
 }
 // itens: [{ dia: 0-6, inicio: 'HH:MM', fim: 'HH:MM', quadras: 1|2 }]
-function cotarFixo(cfg, mes, itens, reservas, agoraISO) {
+// opts (painel): { qualquerDia: true } libera sábado e domingo; it.quadra (1|2) prende o fixo numa quadra
+function cotarFixo(cfg, mes, itens, reservas, agoraISO, opts = {}) {
   if (!/^\d{4}-\d{2}$/.test(mes || '')) throw new Error('Mês inválido.');
   if (!Array.isArray(itens) || !itens.length) throw new Error('Escolha pelo menos um dia da semana.');
   if (itens.length > 7) throw new Error('No máximo 7 horários por fixo.');
@@ -303,7 +304,8 @@ function cotarFixo(cfg, mes, itens, reservas, agoraISO) {
     const dia = Number(it.dia), quadras = Number(it.quadras) === 2 ? 2 : 1;
     const ini = toMin(it.inicio), fim = toMin(it.fim);
     if (!(dia >= 0 && dia <= 6)) throw new Error('Dia da semana inválido.');
-    if (dia === 0 || dia === 6) throw new Error('O fixo mensal é só de segunda a sexta. Sábado e domingo, reserve avulso.');
+    if ((dia === 0 || dia === 6) && !opts.qualquerDia) throw new Error('O fixo mensal é só de segunda a sexta. Sábado e domingo, reserve avulso.');
+    const presa = quadras === 1 && [1, 2].includes(Number(it.quadra)) ? Number(it.quadra) : null;
     if (!/^\d{2}:\d{2}$/.test(it.inicio || '') || !/^\d{2}:\d{2}$/.test(it.fim || '')) throw new Error('Horário inválido.');
     if (ini < toMin(cfg.abre) || fim > toMin(cfg.fecha) || fim - ini < 60 || fim - ini > 300 || ini % cfg.passoMin || fim % cfg.passoMin) throw new Error('Horário inválido: de 1h até 5h, entre ' + cfg.abre + ' e ' + cfg.fecha + '.');
     const horas = (fim - ini) / 60;
@@ -314,6 +316,7 @@ function cotarFixo(cfg, mes, itens, reservas, agoraISO) {
       const oc = ocupacaoDoDia(cfg, data, [...reservas, ...extra], agoraISO);
       let motivo = null, qs = null;
       if (oc.quadrasBloqueadas) motivo = 'evento';
+      else if (presa) { qs = quadrasLivresLista(oc.ocup, ini, fim).includes(presa) ? [presa] : null; if (!qs) motivo = 'ocupado'; }
       else { qs = escolherQuadras(cfg, oc, ini, fim, quadras); if (!qs) motivo = 'ocupado'; }
       if (qs) extra.push({ id: `cot-${k}-${data}`, tipo: 'fixo', data, inicio: it.inicio, fim: it.fim, quadras, quadras_num: qs.join(','), status: 'confirmada' });
       datas.push({ data, ok: !!qs, motivo, quadrasNum: qs ? qs.join(',') : null });
@@ -321,7 +324,7 @@ function cotarFixo(cfg, mes, itens, reservas, agoraISO) {
     const okN = datas.filter((x) => x.ok).length;
     const valor = round2(okN * horas * quadras * vh);
     total += valor;
-    return { dia, nomeDia: DIAS_SEMANA[dia], inicio: it.inicio, fim: it.fim, quadras, horas, datas, valor };
+    return { dia, nomeDia: DIAS_SEMANA[dia], inicio: it.inicio, fim: it.fim, quadras, quadra: presa, horas, datas, valor };
   });
   return { mes, valorHora: vh, itens: out, total: round2(total), linhas: extra };
 }

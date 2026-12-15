@@ -800,7 +800,7 @@ async function aplicarParte(id, i, pagoEm, quem, isento = false) {
       await db.run('UPDATE reservas SET partes = $1, status = $2, pago_em = $3 WHERE id = $4', [JSON.stringify(partes), livre ? 'confirmada' : 'conflito', agoraISO(), id]);
       if (r.grupo) await db.run('UPDATE reservas SET status = $1, pago_em = $2 WHERE grupo = $3 AND id <> $4', [livre ? 'confirmada' : 'conflito', agoraISO(), r.grupo, id]);
       avisos.avisarReserva(await db.get('SELECT * FROM reservas WHERE id = $1', [id]), livre ? 'pago' : 'conflito');
-    } else if (todos) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE id = $2 AND status = 'pendente'", [agoraISO(), id]);
+    } else if (todos) { await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE id = $2 AND status = 'pendente'", [agoraISO(), id]); if (r.grupo) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE grupo = $2 AND status = 'pendente'", [agoraISO(), r.grupo]); }
     await registrar(id, quem || { nome: 'Mercado Pago' }, `${partes[i].nome} ${isento ? `marcado como pago pelo painel (dono, sem PIX): ${reais(partes[i].valor)}` : `pagou ${reais(partes[i].valor)}`}${todos ? ' (todos pagaram)' : ''}${extra}`);
     const faltam = partes.filter((x) => !quitada(x) && x.status !== 'transferida');
     if (isento) return;
@@ -1139,6 +1139,73 @@ async function relatorioMes(c, mes, csv, soTotais) {
   out.pixSite = geradosSite.length; out.pixNaoPago = naoPagos.length;
   if (csv) out.linhas = rs.filter((r) => r.tipo !== 'bloqueio' || r.manut).map((r) => ({ data: r.data, inicio: r.inicio, fim: r.fim, tipo: r.manut ? 'manutenção' : r.tipo, quadras: r.quadras_num || '', resp: r.resp || '', status: r.status, valor: r.valor, pago: r.valor_pix, origem: r.origem, obs: r.obs || '' }));
   return out;
+}
+
+// ---------- fixo mensal pelo painel (aba Fixos): reserva o mês e gera o PIX (um só, dividido, ou já pago) ----------
+function mesesPainel() { const h = L.agoraLocal().data; let [y, m] = h.split('-').map(Number); const out = []; for (let i = 0; i < 3; i++) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } } return out; }
+async function cotarFixoPainel(c, mes, itens) {
+  if (!mesesPainel().includes(mes)) throw Object.assign(new Error('Escolha o mês atual ou um dos próximos 2.'), { status: 400 });
+  const rs = await reservasEntre(`${mes}-01`, `${mes}-31`);
+  try { return L.cotarFixo(c, mes, itens, rs, agoraISO(), { qualquerDia: true }); } catch (e) { throw Object.assign(e, { status: 400 }); }
+}
+async function criarFixoAdmin(b, eu) {
+  const c = await cfg();
+  const pagamento = ['total', 'pago'].includes(b.pagamento) ? b.pagamento : 'total';
+  const resp = String(b.resp || '').trim().slice(0, 80);
+  if (resp.length < 2) throw Object.assign(new Error('Informe o responsável.'), { status: 400 });
+  return exclusivo(async () => {
+    const cot = await cotarFixoPainel(c, String(b.mes || ''), b.itens);
+    if (!cot.linhas.length || cot.total <= 0) throw Object.assign(new Error('Nenhuma data livre nesse horário. Escolha outro horário.'), { status: 409 });
+    const total = cot.total;
+    // divisão: igual à Nova reserva (donos que jogam não pagam; pagadores separados por PIX)
+    const N = Math.max(0, Math.min(40, Math.floor(Number(b.jogadores) || 0)));
+    let partes = null, valorCobrar = total, obsDiv = '';
+    if (pagamento === 'total' && N > 0) {
+      const donos = (Array.isArray(b.donos) ? b.donos : []).filter((x) => DONOS.includes(x)).slice(0, N);
+      const por = L.round2(total / N); const pagantes = N - donos.length;
+      const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 120), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)), nomes: (Array.isArray(x.nomes) ? x.nomes : []).map((v) => String(v || '').trim().slice(0, 40)).filter(Boolean) })).filter((x) => x.nome);
+      if (ps.length && ps.reduce((t, x) => t + x.pessoas, 0) !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${ps.reduce((t, x) => t + x.pessoas, 0)}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
+      const pagam = ps.length ? ps : (pagantes > 0 ? [{ nome: donos.includes(resp) ? 'Galera' : resp, pessoas: pagantes, nomes: [] }] : []);
+      partes = pagam.map((x) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes.length ? { nomes: x.nomes } : {}), valor: L.round2(por * x.pessoas), status: 'pendente' }));
+      const agora = agoraISO(); for (const d of donos) partes.push({ nome: d, pessoas: 1, valor: por, status: 'isento', pagoEm: agora, dono: d });
+      valorCobrar = L.round2(partes.filter((x) => x.status !== 'isento').reduce((t, x) => t + x.valor, 0));
+      obsDiv = ` | ${N} pessoas · ${reais(por)} cada${donos.length ? ` · donos (sem PIX): ${donos.join(', ')}` : ''}`;
+      if (partes.length < 2 && !donos.length) partes = null; // um pagador só: PIX normal
+    }
+    const grupo = uid(); const agora = agoraISO();
+    const linhas = cot.linhas.sort((a, z) => a.data.localeCompare(z.data) || a.inicio.localeCompare(z.inicio));
+    const [y, m] = cot.mes.split('-');
+    const resumo = cot.itens.map((it) => `${it.nomeDia} ${it.inicio}-${it.fim} (${it.quadras === 2 ? '2 quadras' : it.quadra ? 'Quadra ' + it.quadra : '1 quadra'})`).join('; ');
+    const status = pagamento === 'pago' ? 'confirmada' : 'pendente';
+    for (let i = 0; i < linhas.length; i++) {
+      const l = linhas[i]; const mestre = i === 0;
+      const valor = L.round2(((L.toMin(l.fim) - L.toMin(l.inicio)) / 60) * l.quadras * cot.valorHora);
+      await db.run(
+        `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, grupo, por, cobranca, pago_em)
+         VALUES ($1,'fixo',$2,$3,$4,$5,NULL,$6,$7,$8,$9,$10,'admin',$11,$12,$13,$14,$15,$16,$17,$18)`,
+        [mestre ? grupo : uid(), l.data, l.inicio, l.fim, l.quadras, resp, String(b.telefone || '').slice(0, 30) || null, valor, mestre && pagamento === 'pago' ? total : 0, status,
+          status === 'pendente' ? '9999-12-31T00:00:00.000Z' : null, `Fixo mensal ${m}/${y} (painel): ${resumo}${obsDiv}`, agora, l.quadras_num, grupo, quemE(eu), pagamento, pagamento === 'pago' ? agora : null],
+      );
+    }
+    await registrar(grupo, eu, `reservou o fixo de ${m}/${y} (${linhas.length} datas, ${reais(total)})${pagamento === 'pago' ? ' já pago' : ''}`);
+    const out = { id: grupo, total, valor: valorCobrar, datas: linhas.length, pagamento };
+    if (pagamento === 'pago') return out;
+    if (partes) {
+      await db.run("UPDATE reservas SET partes = $1, mp_payment_id = 'partes' WHERE id = $2", [JSON.stringify(partes), grupo]);
+      await db.run("UPDATE reservas SET mp_payment_id = 'partes' WHERE grupo = $1 AND id <> $1", [grupo]);
+      const ps = await gerarPixPartesSemTrava(grupo);
+      const mestre = await db.get('SELECT * FROM reservas WHERE id = $1', [grupo]);
+      out.links = ps.map((x, i) => ({ nome: x.nome, pessoas: x.pessoas, valor: x.valor, dono: x.status === 'isento', link: `${BASE_PUB}/parte/${grupo}/${i}` }));
+      out.mensagemGrupo = `📅 Fixo mensal ${m}/${y}\n${textoGrupo(mestre, ps)}`;
+      out.acompanhar = `${BASE_PUB}/acompanhar/${grupo}`;
+      return out;
+    }
+    const mestre = await db.get('SELECT * FROM reservas WHERE id = $1', [grupo]);
+    const pix = await gerarPixPainel({ ...mestre, deBloqueio: true }, valorCobrar);
+    await db.run('UPDATE reservas SET mp_payment_id = $1 WHERE grupo = $2', [pix.id, grupo]);
+    out.link = `${BASE_PUB}/pagar/${grupo}`; out.valor_pix = valorCobrar;
+    return out;
+  });
 }
 
 async function fixosNoPeriodo(c, de, ate, reservas) {
@@ -1639,6 +1706,9 @@ async function rotear(req, res) {
       await salvarCfg({ ...c, fixosCancelados: [...set].sort() });
       return send(res, 200, { ok: true });
     }
+    if (M === 'POST' && p === '/admin/api/fixo-cotar') { const b = await lerJSON(req); const cot = await cotarFixoPainel(c, String(b.mes || ''), b.itens); delete cot.linhas; return send(res, 200, { ...cot, meses: mesesPainel() }); }
+    if (M === 'GET' && p === '/admin/api/fixo-meses') return send(res, 200, { meses: mesesPainel(), valorHora: Number(c.valorHoraFixo) || 50 });
+    if (M === 'POST' && p === '/admin/api/fixo-mensal') return send(res, 201, await criarFixoAdmin(await lerJSON(req), eu));
     // quem joga num fixo (para o ranking): fixo do painel ("fixo:<id>") ou fixo mensal do site (id do grupo)
     if (M === 'POST' && p === '/admin/api/quem-joga') {
       const b = await lerJSON(req);
