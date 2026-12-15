@@ -129,6 +129,9 @@ function ocupacaoDoDia(cfg, data, reservas, agoraISO) {
   const doDia = reservas.filter((r) => r.data === data && ativa(r, agoraISO));
   const eventos = doDia.filter((r) => r.tipo === 'evento');
   const bloqueioTotal = doDia.some((r) => r.tipo === 'bloqueio' && r.espaco === 'tudo');
+  // manutenção: bloqueio com motivo (r.manut). Arena toda no dia todo = espaco 'tudo'; arena toda por algumas horas = 'arena-parcial'
+  const manutTotal = doDia.some((r) => r.tipo === 'bloqueio' && r.espaco === 'tudo' && r.manut);
+  const manutArena = doDia.some((r) => r.tipo === 'bloqueio' && r.manut && (r.espaco === 'tudo' || r.espaco === 'arena-parcial'));
   const eventoArena = eventos.some((r) => r.espaco === 'arena');
   const quadrasBloqueadas = bloqueioTotal || eventoArena;
 
@@ -136,7 +139,7 @@ function ocupacaoDoDia(cfg, data, reservas, agoraISO) {
   for (const r of doDia) {
     if (r.tipo === 'quadra' || (r.tipo === 'bloqueio' && r.espaco !== 'tudo')) {
       const q = Math.min(Number(r.quadras) || cfg.totalQuadras, cfg.totalQuadras);
-      blocos.push({ ini: toMin(r.inicio || cfg.abre), fim: toMin(r.fim || cfg.fecha), q, courts: parseQuadras(r.quadras_num, q, cfg.totalQuadras), origem: r.id, nome: r.resp, esporte: r.tipo === 'quadra' ? (r.esporte || 'beach') : null });
+      blocos.push({ ini: toMin(r.inicio || cfg.abre), fim: toMin(r.fim || cfg.fecha), q, courts: parseQuadras(r.quadras_num, q, cfg.totalQuadras), origem: r.id, nome: r.resp, esporte: r.tipo === 'quadra' ? (r.esporte || 'beach') : null, manut: r.tipo === 'bloqueio' && !!r.manut });
     }
   }
   const fixosDoDia = [];
@@ -165,7 +168,7 @@ function ocupacaoDoDia(cfg, data, reservas, agoraISO) {
     }
   }
   const ocup = alocar(cfg, blocos);
-  return { doDia, eventos, bloqueioTotal, eventoArena, quadrasBloqueadas, blocos, fixosDoDia, ocup };
+  return { doDia, eventos, bloqueioTotal, eventoArena, quadrasBloqueadas, blocos, fixosDoDia, ocup, manutTotal, manutArena };
 }
 
 // quantas quadras ficam livres o intervalo inteiro (cada uma tem que estar livre do início ao fim)
@@ -190,6 +193,8 @@ function gradeDoDia(cfg, oc) {
       linha[`q${c}`] = oc.quadrasBloqueadas || oc.ocup[c].some((o) => o.ini <= t && t < o.fim);
       const b = oc.ocup[c].find((o) => o.ini <= t && t < o.fim);
       if (b && b.esporte) linha[`e${c}`] = b.esporte;
+      // horário em manutenção: o site mostra "Manutenção" em vez do X
+      if (oc.manutTotal || oc.ocup[c].some((o) => o.manut && o.ini <= t && t < o.fim)) linha[`m${c}`] = 1;
     }
     out.push(linha);
   }
@@ -220,7 +225,7 @@ function horariosQuadra(cfg, data, durMin, quadras, reservas, agoraISO) {
 
 function eventoDisponivel(cfg, data, espaco, reservas, agoraISO) {
   const oc = ocupacaoDoDia(cfg, data, reservas, agoraISO);
-  if (oc.bloqueioTotal) return false;
+  if (oc.bloqueioTotal || oc.manutArena) return false;
   if (oc.eventos.length) return false; // um evento por dia
   if (espaco === 'arena') {
     // não derruba quem já reservou quadra pelo site/painel; fixos cedem ao evento
@@ -265,6 +270,8 @@ function resumoMes(cfg, ano, mes, reservas, agoraISO, filtro) {
       arena: eventoDisponivel(cfg, data, 'arena', reservas, agoraISO),
       quiosque: eventoDisponivel(cfg, data, 'quiosque', reservas, agoraISO),
       fimDeSemana: ehFimDeSemanaOuFeriado(cfg, data),
+      manutA: ocupacaoDoDia(cfg, data, reservas, agoraISO).manutArena || undefined,
+      manut: (() => { const oc = ocupacaoDoDia(cfg, data, reservas, agoraISO); if (oc.manutTotal) return true; const g = gradeDoDia(cfg, oc); return g.length > 0 && g.every((l) => Object.keys(l).filter((k) => /^m\d$/.test(k)).length >= cfg.totalQuadras); })() || undefined,
       promo: (() => { const p = promoDoDia(cfg, data); return p ? { id: p.id, titulo: p.titulo, espaco: p.espaco } : undefined; })(),
     });
   }

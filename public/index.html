@@ -173,6 +173,12 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:30px 16px}
 .qcorpo .c button:active{transform:scale(.96)}
 .qcorpo .c .x{background:rgba(252,224,221,.94);border-color:#F2A9A2}
 .qcorpo .c .x::after{content:"✕";font:900 19px/1 var(--body);color:#D62D20}
+.qcorpo .c .x.manut{background:repeating-linear-gradient(135deg,rgba(255,236,179,.96) 0 8px,rgba(253,224,140,.96) 8px 16px);border-color:#E0B347;color:#7A5A00;font:900 8px/1 var(--body);display:flex;align-items:center;justify-content:center;text-transform:uppercase;letter-spacing:-.04em;overflow:hidden;padding:0 2px}
+@media (min-width:500px){.qcorpo .c .x.manut{font-size:10px}}
+.qcorpo .c .x.manut::after{content:none}
+.cal button.manut{background:repeating-linear-gradient(135deg,#FFF0C2 0 8px,#FCE29A 8px 16px);border-color:#E0B347;color:#7A5A00;cursor:not-allowed}
+.cal button.manut .tag{font:800 5.4px/1 var(--body);letter-spacing:-.04em;text-transform:uppercase}
+@media (min-width:500px){.cal button.manut .tag{font-size:8px}}
 .qcorpo .c .passado{background:rgba(243,238,228,.9);border-color:transparent}
 .qcorpo .c .sel{background:var(--sun);border-color:var(--sun);color:#fff;font-size:11px}
 .qcorpo .c .sel.ini-so{background:#FFB27F;border-color:var(--sun);box-shadow:0 0 0 2px var(--sun) inset}
@@ -735,6 +741,7 @@ function renderCal() {
     if (jaPassou) { b.className = 'passado'; b.disabled = true; }
     else if (!d.aberto || (st.tipo === 'quadra' && d.quadraFora)) { b.className = 'fora'; b.disabled = true; }
     else if (st.tipo === 'quadra' && st.filtro && !d.filtroOk && d.quadra) { b.className = 'fora'; b.disabled = true; b.title = 'Esse horário não está livre nesse dia'; }
+    else if (!diaLivre(d) && (d.manut || (st.tipo === 'evento' && d.manutA))) { b.className = 'manut'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Manutenção</span>`; b.title = 'Em manutenção'; }
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
     else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); if (d.ocup > 0) { b.innerHTML += `<span class="oc" style="height:${Math.max(8, Math.round(d.ocup * 100))}%"></span>`; b.title = `${Math.round(d.ocup * 100)}% dos horários de quadra ocupados`; } b.onclick = () => escolherDia(d.data); }
     else { const pr = st.tipo === 'evento' && d.promo && (!st.espacoPref || st.espacoPref === d.promo.espaco); b.className = 'livre' + (pr ? ' promo' : '') + (d.data === st.data ? ' sel' : ''); if (pr) b.innerHTML = `${n}<span class="tag promo">PROMO</span>`; b.onclick = () => escolherDia(d.data); }
@@ -874,6 +881,7 @@ function renderGrade() {
           const txt = !st.dur ? x.hora : x.hora === st.inicio ? x.hora : x.hora === ultimo ? `até ${fim}` : '';
           return `<button type="button" class="sel${st.dur ? '' : ' ini-so'}" data-h="${x.hora}" data-q="${c}" aria-label="Quadra ${c}, ${x.hora}, sua reserva">${txt}</button>`;
         }
+        if (x[`m${c}`]) return `<span class="x manut" aria-label="Quadra ${c}, ${x.hora}, em manutenção">Manutenção</span>`;
         if (x[`q${c}`]) return `<span class="x" aria-label="Quadra ${c}, ${x.hora}, reservado"></span>`;
         if (passou(x.hora)) return '<span class="passado"></span>';
         return `<button type="button" data-h="${x.hora}" data-q="${c}" aria-label="Quadra ${c}, ${x.hora}, livre"></button>`;

@@ -122,6 +122,10 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .fxc.duas{border-color:#F3D9B8;background:#FDF3E7}
 .fxc{background:#FBF7F0;border:1px solid #EFE6D6;border-radius:12px;padding:10px;margin-bottom:8px}.fxc .h{font-weight:900;font-size:14px}.fxc b{display:block;margin-top:2px}.fxc small{display:block;color:#7A6B57;font-size:12px}.fxc .acoes{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.fxc .acoes{flex-wrap:nowrap!important;gap:4px!important}.fxc .acoes .b{padding:2px 6px;font-size:11px;line-height:1.4;min-width:0}.fxc{padding:8px}.fxc .h{font-size:13px}.fxc b{font-size:13px;word-break:break-word}
 .modal-fundo{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}.modal-fundo[hidden]{display:none}.modal{background:#fff;border-radius:18px;padding:18px;max-width:460px;width:100%;max-height:90vh;overflow:auto;position:relative}.modal h3{margin:0 0 6px}.modal .fecha{position:absolute;top:10px;right:10px;border:0;background:#F4EEE2;border-radius:99px;width:34px;height:34px;font-weight:900;cursor:pointer}.rm-horas{display:flex;flex-wrap:wrap;gap:6px}.rm-horas .b{padding:8px 12px;font-weight:800}
+.btn-manut{display:flex;align-items:center;gap:10px;width:100%;margin-bottom:12px;border:2px solid #E0B347;background:repeating-linear-gradient(135deg,#FFF6D6 0 12px,#FFEDB0 12px 24px);color:#5C4300;border-radius:16px;padding:12px 16px;font:900 16px var(--body);cursor:pointer;text-align:left}.btn-manut small{font-weight:600;font-size:12px;color:#7A5A00}
+.mn-chips{display:flex;gap:6px;flex-wrap:wrap}.mn-chips button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}.mn-chips button[aria-pressed=true]{border-color:#C28A00;background:#FFF0C2;color:#5C4300}
+.modal textarea{width:100%;min-height:70px;padding:10px;border:2px solid #E5D8BF;border-radius:12px;font:inherit}
+.tag.t-manut{background:#FFF0C2;color:#5C4300}
 .relat{margin-bottom:12px}.relat h3{margin:0 0 4px}.relat .fecha{float:right;border:0;background:#F4EEE2;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer}.relat table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}.relat td,.relat th{padding:7px 6px;border-bottom:1px solid #EFE6D6;text-align:left;vertical-align:top}.relat th{font-size:12px;color:#7A6B57}.relat td.v,.relat th.v{text-align:right;white-space:nowrap;font-weight:800}.relat .tot{margin-top:8px;font-weight:900;text-align:right}
 .resumo button.card{text-align:left;cursor:pointer;font:inherit;color:inherit;border:2px solid transparent}.resumo button.card:hover{border-color:#E7A06F}.resumo button.card[aria-pressed=true]{border-color:#F46A18;background:#FFF5EC}.resumo .ver{display:block;margin-top:4px;font-size:11px;font-weight:800;color:#C2410C}
 .chips-donos button{border:2px solid #E5D8BF;background:#fff;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer}
@@ -198,6 +202,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   </section>
 
   <section id="aba-nova">
+    <button type="button" class="btn-manut" id="manut-abrir">🔧 Manutenção <small>bloquear quadra ou arena por problema, chuva, veneno…</small></button>
     <div class="card isentar"><b>🎾 Vai jogar e é dono?</b> <small class="vazio">Se te colocaram como pagador numa reserva dividida, cole aqui o link do PIX que mandaram pra você. Para a galera aparece como pago, igual aos outros; aqui no painel fica marcado que foi dono, sem PIX.</small>
       <div class="isl"><input id="is-link" placeholder="reservas.arenakanoa.com.br/parte/..."><button class="b pri" id="is-btn" type="button">Marcar como pago (sou dono)</button></div><div class="msg" id="is-msg"></div></div>
     <div class="card">
@@ -423,6 +428,38 @@ async function abrir() {
 }
 
 
+// ---------- manutenção ----------
+const mn = { alvo: 'q1', diaTodo: true };
+function abrirManut() {
+  let m = $('#manut'); if (!m) { m = document.createElement('div'); m.id = 'manut'; m.className = 'modal-fundo'; document.body.appendChild(m); }
+  const horas = []; for (let h = 7; h <= 23; h++) for (const mm of ['00', '30']) { if (h === 23 && mm === '30') continue; horas.push(`${String(h).padStart(2, '0')}:${mm}`); }
+  const opt = (v) => horas.map((h) => `<option ${h === v ? 'selected' : ''}>${h}</option>`).join('');
+  m.innerHTML = `<div class="modal"><button class="fecha" type="button">✕</button><h3>🔧 Manutenção</h3>
+    <p class="vazio" style="margin:0 0 10px">Bloqueia na hora: o site mostra "Manutenção" nesses horários e ninguém consegue reservar.</p>
+    <label>O que bloquear</label><div class="mn-chips" id="mn-alvo">${[['q1', 'Quadra 1'], ['q2', 'Quadra 2'], ['q12', 'As duas quadras'], ['arena', 'Arena toda']].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${mn.alvo === v}">${l}</button>`).join('')}</div>
+    <div class="grid2" style="margin-top:10px"><div><label>Dia</label><input type="date" id="mn-data" min="${hojeStr()}" value="${hojeStr()}"></div><div><label>Até o dia <small class="vazio">opcional</small></label><input type="date" id="mn-ate" min="${hojeStr()}"></div></div>
+    <label style="margin-top:10px">Período</label><div class="mn-chips" id="mn-per"><button type="button" data-v="todo" aria-pressed="${mn.diaTodo}">Dia todo</button><button type="button" data-v="parcial" aria-pressed="${!mn.diaTodo}">Algumas horas</button></div>
+    <div class="grid2" id="mn-horas" style="margin-top:8px" ${mn.diaTodo ? 'hidden' : ''}><div><label>Das</label><select id="mn-ini">${opt('07:00')}</select></div><div><label>Até</label><select id="mn-fim">${opt('12:00')}</select></div></div>
+    <label style="margin-top:10px">Motivo da manutenção</label><textarea id="mn-motivo" placeholder="ex: chuva forte, quadra 2 alagada · passar veneno na arena · rede rasgada"></textarea>
+    <button class="btn" type="button" id="mn-salvar" style="margin-top:10px">Bloquear</button><div class="msg" id="mn-msg"></div><div id="mn-afet"></div></div>`;
+  m.hidden = false; m.querySelector('.fecha').onclick = () => { m.hidden = true; carregarAgenda(); carregaDia(); };
+  m.querySelectorAll('#mn-alvo [data-v]').forEach((b) => b.onclick = () => { mn.alvo = b.dataset.v; m.querySelectorAll('#mn-alvo [data-v]').forEach((x) => x.setAttribute('aria-pressed', x === b)); });
+  m.querySelectorAll('#mn-per [data-v]').forEach((b) => b.onclick = () => { mn.diaTodo = b.dataset.v === 'todo'; m.querySelectorAll('#mn-per [data-v]').forEach((x) => x.setAttribute('aria-pressed', x === b)); $('#mn-horas').hidden = mn.diaTodo; });
+  $('#mn-salvar').onclick = async () => {
+    const body = { alvo: mn.alvo, data: $('#mn-data').value, ate: $('#mn-ate').value || $('#mn-data').value, diaTodo: mn.diaTodo, inicio: $('#mn-ini').value, fim: $('#mn-fim').value, motivo: $('#mn-motivo').value };
+    try {
+      const r = await api('/admin/api/manutencao', { method: 'POST', body: JSON.stringify(body) });
+      $('#mn-msg').className = 'msg ok'; $('#mn-msg').textContent = `Bloqueado: ${r.onde} · ${r.quando}.`;
+      $('#mn-salvar').hidden = true;
+      const n = r.afetadas.length + r.fixos.length;
+      $('#mn-afet').innerHTML = n ? `<h4 style="margin:14px 0 4px">⚠️ ${n} horário${n > 1 ? 's' : ''} marcado${n > 1 ? 's' : ''} nesse período</h4><p class="vazio" style="margin:0 0 6px">Remarque, devolva o PIX ou cancele cada um:</p>${r.afetadas.map((x) => `<div class="achado"><small class="vazio">${fmtDia(x.data)}</small>${itemReserva(x)}</div>`).join('')}${r.fixos.map((f) => `<div class="achado"><small class="vazio">${fmtDia(f.data)}</small>${itemFixo(f)}</div>`).join('')}` : '<p class="vazio">Nenhuma reserva atingida. 👍</p>';
+      window.__busca = r.afetadas;
+      bindAcoes(() => { carregarAgenda(); });
+    } catch (e) { $('#mn-msg').className = 'msg err'; $('#mn-msg').textContent = e.message; }
+  };
+}
+$('#manut-abrir').onclick = abrirManut;
+
 // ---------- remarcar ----------
 async function abrirRemarcar(r, depois) {
   if (!r) return alert('Abra a reserva pela Agenda para remarcar.');
@@ -574,7 +611,7 @@ function msgGrupo(r) {
   return [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):', ...ps.map((x, i) => (x.restante || x.status === 'transferida') ? null : `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${i}`}`).filter(Boolean), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
 }
 function itemReserva(r) {
-  const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}` : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`) + (r.tipo === 'quadra' ? ({ volei: ' · 🏐 Vôlei', futevolei: ' · ⚽ Futevôlei' }[r.esporte] || ' · 🎾 Beach') : '');
+  const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? (r.manut ? `🔧 Manutenção · ${r.espaco === 'tudo' ? 'Arena toda (dia todo)' : r.espaco === 'arena-parcial' ? 'Arena toda' : nomeQ(r.quadras_num)}` : `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}`) : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`) + (r.tipo === 'quadra' ? ({ volei: ' · 🏐 Vôlei', futevolei: ' · ⚽ Futevôlei' }[r.esporte] || ' · 🎾 Beach') : '');
   const hora = r.inicio ? `${r.inicio}–${r.fim}` : 'dia todo';
   const inativo = ['cancelada','expirada'].includes(r.status);
   const pago = r.status === 'pendente' ? (r.mp_payment_id === 'partes' ? (r.valor_pix > 0 ? ` · recebido ${brl(r.valor_pix)}` : '') : r.mp_payment_id && r.valor_pix < r.valor ? ` · PIX de ${brl(r.valor_pix)} enviado` : '') : r.valor_pix && r.valor_pix < r.valor ? ` · pago ${brl(r.valor_pix)} · falta ${brl(r.valor - r.valor_pix)}` : r.valor_pix && r.valor_pix >= r.valor && r.tipo === 'evento' ? ' · quitado' : '';
@@ -588,7 +625,7 @@ function itemReserva(r) {
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
   if (['confirmada', 'pendente'].includes(r.status) && r.inicio && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b" data-remarcar="${r.id}">Remarcar</button>`);
   if (devolve) acoes.push(`<button class="b dan" data-devolver="${r.id}" data-valor="${r.valor}">Cancelar e devolver ${brl(r.valor)}</button>`);
-  if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">${devolve ? 'Cancelar sem devolver' : 'Cancelar'}</button>`);
+  if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">${r.manut ? 'Tirar manutenção' : devolve ? 'Cancelar sem devolver' : 'Cancelar'}</button>`);
   return `<div class="item ${inativo ? 'riscado' : ''}">
     <div class="hora">${hora}</div>
     <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
@@ -621,7 +658,7 @@ function bindAcoes(depois = carregarAgenda) {
     catch (er) { alert(er.message); }
   });
   document.querySelectorAll('[data-acao]').forEach((b) => b.onclick = async () => {
-    if (b.dataset.acao === 'cancelar' && !confirm('Cancelar esta reserva? O horário fica livre de novo.')) return;
+    if (b.dataset.acao === 'cancelar' && !confirm(b.textContent === 'Tirar manutenção' ? 'Tirar a manutenção? O horário fica livre de novo no site.' : 'Cancelar esta reserva? O horário fica livre de novo.')) return;
     await api(`/admin/api/reservas/${b.dataset.id}`, { method: 'POST', body: JSON.stringify({ acao: b.dataset.acao }) });
     depois();
   });
@@ -775,7 +812,7 @@ function renderGrade() {
     const l = porM[m]; if (!l) return '<div></div>';
     const oc = l[`q${q}`]; const dentro = nv.ini !== null && nv.quadras.includes(q) && m >= nv.ini && m < (nv.fim ?? nv.ini + p);
     const cls = oc ? 'oc' : dentro ? (nv.fim === null ? 'ini' : 'sel') : '';
-    const txt = oc ? '✕' : dentro && m === nv.ini ? l.hora : dentro && nv.fim !== null && m === nv.fim - p ? `até ${hhmm(nv.fim)}` : '';
+    const txt = oc ? (l[`m${q}`] ? '🔧' : '✕') : dentro && m === nv.ini ? l.hora : dentro && nv.fim !== null && m === nv.fim - p ? `até ${hhmm(nv.fim)}` : '';
     return `<button type="button" class="${cls}" data-m="${m}" data-q="${q}" ${oc ? 'disabled' : ''}>${txt}</button>`;
   };
   let h = '<div></div><div class="cab" style="grid-column:span 2">QUADRA 1</div><div></div><div class="cab" style="grid-column:span 2">QUADRA 2</div>';

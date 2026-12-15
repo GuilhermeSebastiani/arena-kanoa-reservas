@@ -1314,6 +1314,54 @@ async function rotear(req, res) {
       else return erro(res, 400, 'Ação inválida.');
       return send(res, 200, { ok: true });
     }
+    // manutenção: bloqueia Quadra 1, Quadra 2 ou a Arena toda (dia todo ou algumas horas), com o motivo.
+    // Devolve quem já estava marcado nesse horário para remarcar, devolver o PIX ou cancelar.
+    if (M === 'POST' && p === '/admin/api/manutencao') {
+      const b = await lerJSON(req);
+      const motivo = String(b.motivo || '').trim().slice(0, 200);
+      if (motivo.length < 3) return erro(res, 400, 'Escreva o motivo da manutenção.');
+      const alvo = ['q1', 'q2', 'q12', 'arena'].includes(b.alvo) ? b.alvo : null;
+      if (!alvo) return erro(res, 400, 'Escolha o que bloquear.');
+      const de = String(b.data || ''); const ate = String(b.ate || '') || de;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || ate < de) return erro(res, 400, 'Confira as datas.');
+      if (L.addDias(de, 31) < ate) return erro(res, 400, 'Manutenção de no máximo 31 dias de uma vez.');
+      const diaTodo = b.diaTodo !== false;
+      const ini = diaTodo ? c.abre : String(b.inicio || ''); const fim = diaTodo ? c.fecha : String(b.fim || '');
+      if (!/^\d{2}:\d{2}$/.test(ini) || !/^\d{2}:\d{2}$/.test(fim) || fim <= ini) return erro(res, 400, 'Confira o horário da manutenção.');
+      const courts = alvo === 'q1' ? [1] : alvo === 'q2' ? [2] : [1, 2];
+      const sobre = (i, f) => (!i || !f) ? true : (i < fim && ini < f);
+      const criadas = []; const afetadas = []; const fixosAfet = [];
+      for (let d = de; d <= ate; d = L.addDias(d, 1)) {
+        const rs = await reservasEntre(d, d);
+        // quem já ocupa (antes de bloquear, para saber em que quadra cada um cai)
+        for (const x of await fixosNoPeriodo(c, d, d, rs)) {
+          if (x.cancelado || x.cedeAoEvento) continue;
+          const qs = String(x.quadrasNum || '1').split(',').map(Number);
+          if (sobre(x.inicio, x.fim) && (alvo === 'arena' || qs.some((q) => courts.includes(q)))) fixosAfet.push(x);
+        }
+        for (const r of rs) {
+          if (!['confirmada', 'pendente', 'conflito'].includes(r.status) || (r.tipo === 'bloqueio' && r.manut)) continue;
+          if (r.status === 'pendente' && !L.ativa(r, agoraISO())) continue;
+          if (r.tipo === 'evento') { if (alvo === 'arena' || r.espaco === 'arena') afetadas.push(r.id); continue; }
+          if (r.tipo === 'bloqueio' && r.espaco === 'tudo') continue;
+          const qs = String(r.quadras_num || '').split(',').map(Number).filter(Boolean);
+          if (sobre(r.inicio, r.fim) && (alvo === 'arena' || !qs.length || qs.some((q) => courts.includes(q)))) afetadas.push(r.id);
+        }
+        const id = uid();
+        const espaco = alvo === 'arena' ? (diaTodo ? 'tudo' : 'arena-parcial') : null;
+        await db.run(
+          `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por, cobranca, manut)
+           VALUES ($1,'bloqueio',$2,$3,$4,$5,$6,$7,NULL,0,0,'confirmada','admin',NULL,$8,$9,$10,$11,'sem',$12)`,
+          [id, d, ini, fim, courts.length, espaco, 'Manutenção', motivo, agoraISO(), espaco === 'tudo' ? null : courts.join(','), quemE(eu), motivo]);
+        await registrar(id, eu, `colocou manutenção: ${motivo}`);
+        criadas.push(id);
+      }
+      const onde = alvo === 'arena' ? 'Arena toda' : alvo === 'q12' ? 'Quadras 1 e 2' : `Quadra ${courts[0]}`;
+      const quando = `${de.slice(8)}/${de.slice(5, 7)}${ate !== de ? ` a ${ate.slice(8)}/${ate.slice(5, 7)}` : ''} · ${diaTodo ? 'dia todo' : `${ini} às ${fim}`}`;
+      const lista = afetadas.length ? (await Promise.all(afetadas.map((x) => db.get('SELECT * FROM reservas WHERE id = $1', [x])))) : [];
+      avisos.enviar(`🔧 *Manutenção: ${onde}*\n${quando}\nMotivo: ${motivo}\n${lista.length || fixosAfet.length ? `⚠️ Tem ${lista.length + fixosAfet.length} horário(s) marcado(s) nesse período: remarcar ou devolver no painel.` : 'Nenhuma reserva atingida.'}\n(por ${quemE(eu)})`).catch(() => {});
+      return send(res, 201, { ok: true, criadas, onde, quando, afetadas: lista.map((r) => ({ ...r, pix_qr: undefined })), fixos: fixosAfet });
+    }
     if (M === 'POST' && p === '/admin/api/fixo') {
       const b = await lerJSON(req);
       // quadra: 1 ou 2 = libera só aquela quadra do fixo nesse dia (fixo nas duas quadras)
