@@ -215,7 +215,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
           </div>
           <div class="conta" id="n-conta"></div>
           <div class="pagadores" id="n-pagadores">
-            <label style="margin-top:10px">PIX separado por pagador <small class="vazio">opcional · casal junto num PIX só, os outros cada um o seu. Vazio = um PIX só.</small></label>
+            <label style="margin-top:10px">PIX separado por pagador <small class="vazio">opcional · dá para juntar 2 ou mais pessoas num PIX só. Vazio = um PIX só.</small></label>
             <div id="n-pg-lista"></div>
             <button type="button" class="mais" id="n-pg-mais">+ Adicionar pagador</button>
             <div class="sit" id="n-pg-sit"></div>
@@ -659,7 +659,7 @@ function conta() {
 // pagadores: cada linha vira um PIX (nome + quantas pessoas esse PIX cobre)
 function linhaPg(nome = '', pessoas = 1) {
   const d = document.createElement('div'); d.className = 'pg';
-  d.innerHTML = `<input placeholder="ex: Jean e Carlene" value="${esc(nome)}"><select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select><button type="button" title="Tirar">✕</button>`;
+  d.innerHTML = `<input placeholder="ex: Fulano e Ciclano" value="${esc(nome)}"><select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select><button type="button" title="Tirar">✕</button>`;
   const [inp, sel, bt] = d.children;
   inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && sel.value === '1' && !inp.dataset.mexeu) sel.value = String(inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length); conta(); };
   sel.onchange = () => { inp.dataset.mexeu = '1'; conta(); };

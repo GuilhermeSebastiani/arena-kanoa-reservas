@@ -542,7 +542,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
         <div id="dv-campos" hidden>
           <label for="dv-n">Quantas pessoas vão jogar</label>
           <input id="dv-n" type="number" min="2" max="20" inputmode="numeric" placeholder="ex: 4">
-          <label>Quem paga <span>(cada linha é um PIX · casal pode pagar junto)</span></label>
+          <label>Quem paga <span>(cada linha é um PIX · dá para juntar 2 ou mais pessoas num PIX só)</span></label>
           <div id="dv-lista"></div>
           <button type="button" class="dv-mais" id="dv-mais">+ Adicionar pagador</button>
           <div class="dv-sit" id="dv-sit"></div>
@@ -1208,7 +1208,7 @@ function renderResumo() {
 // ---------- dividir o pagamento ----------
 function dvLinha(nome = '', pessoas = 1, voce = false) {
   const d = document.createElement('div'); d.className = 'dv-pg';
-  d.innerHTML = `${voce ? '<div class="voce" id="dv-voce">Você</div>' : `<input placeholder="ex: Jean e Carlene" maxlength="60" value="${escH(nome)}">`}<select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select>${voce ? '<span></span>' : '<button type="button" aria-label="Tirar">✕</button>'}`;
+  d.innerHTML = `${voce ? '<div class="voce" id="dv-voce">Você</div>' : `<input placeholder="ex: Fulano e Ciclano" maxlength="60" value="${escH(nome)}">`}<select>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === pessoas ? 'selected' : ''}>${n} pessoa${n > 1 ? 's' : ''}</option>`).join('')}</select>${voce ? '<span></span>' : '<button type="button" aria-label="Tirar">✕</button>'}`;
   const inp = voce ? null : d.querySelector('input'); const sel = d.querySelector('select');
   if (inp) inp.oninput = () => { if (/\s+e\s+/i.test(inp.value) && !sel.dataset.mexeu) sel.value = String(Math.min(6, inp.value.split(/\s+e\s+|,/i).filter((x) => x.trim()).length)); dvConta(); };
   sel.onchange = () => { sel.dataset.mexeu = '1'; dvConta(); };
