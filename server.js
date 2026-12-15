@@ -977,11 +977,13 @@ const titulo = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ').
 const separaNomes = (n) => String(n || '').split(/\s*,\s*|\s+e\s+/i).map((x) => x.trim()).filter((x) => x.length > 1);
 // os relatórios começam a contar daqui (antes disso foram testes / conta antiga)
 const RELATORIO_DESDE = '2026-12-15';
+const RELATORIO_TESTES_ATE = '2026-12-15T20:45:00.000Z'; // 15/12 17:45 de Brasília
 async function relatorioMes(c, mes, csv, soTotais) {
   const inicioRel = c.relatorioDesde || RELATORIO_DESDE;
   const de0 = `${mes}-01`, ate = `${mes}-31`;
   const de = de0 < inicioRel ? inicioRel : de0;
-  const rs = de > ate ? [] : await reservasEntre(de, ate);
+  // reservas de teste feitas pelo site até 15/12 17:45 (amigos testando) que não viraram reserva paga: ficam fora
+  const rs = (de > ate ? [] : await reservasEntre(de, ate)).filter((r) => !(r.origem === 'site' && r.status !== 'confirmada' && r.criado && r.criado < RELATORIO_TESTES_ATE));
   const [y, m] = mes.split('-').map(Number);
   const desde = new Date(Date.UTC(y, m - 1, 1, 4)).toISOString(), ateISO = new Date(Date.UTC(y, m, 1, 4)).toISOString();
   const desdeRel = new Date(Date.parse(`${inicioRel}T00:00:00-04:00`)).toISOString();
