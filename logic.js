@@ -217,7 +217,8 @@ function horariosQuadra(cfg, data, durMin, quadras, reservas, agoraISO) {
   const abre = toMin(cfg.abre), fecha = toMin(cfg.fecha);
   const out = [];
   for (let t = abre; t + durMin <= fecha; t += cfg.passoMin) {
-    if (data === agora.data && t <= agora.min + 15) continue;
+    // tolerância: um horário que começou há pouco (até toleranciaMin) ainda dá para reservar, ex.: a galera quer +1h depois do jogo
+    if (data === agora.data && t < agora.min - (cfg.toleranciaMin ?? 60)) continue;
     if (quadrasLivresLista(oc.ocup, t, t + durMin).length >= quadras) out.push(toHHMM(t));
   }
   return out;
@@ -263,7 +264,7 @@ function resumoMes(cfg, ano, mes, reservas, agoraISO, filtro) {
       ocup: ocupacaoQuadras(cfg, data, reservas, agoraISO),
       filtroOk: filtro ? (!quadraFora && (() => {
         const ini = toMin(filtro.inicio), fim = toMin(filtro.fim);
-        if (data === hoje && ini <= agoraLocal().min) return false;
+        if (data === hoje && ini < agoraLocal().min - (cfg.toleranciaMin ?? 60)) return false;
         const oc = ocupacaoDoDia(cfg, data, reservas, agoraISO);
         return !oc.quadrasBloqueadas && quadrasLivresLista(oc.ocup, ini, fim).length >= filtro.quadras;
       })()) : undefined,
