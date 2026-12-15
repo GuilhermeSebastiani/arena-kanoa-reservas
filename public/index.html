@@ -311,14 +311,14 @@ textarea{min-height:90px;resize:vertical}
 .dv-pg input,.dv-pg select{margin:0!important}
 .dv-pg .voce{padding:12px;border-radius:12px;background:#F4EEE2;font-weight:700;font-size:14px}
 .dv-pg button{border:0;background:#FBE3E1;color:#B3261E;border-radius:10px;height:40px;font-weight:900}
-.dvl{display:grid;grid-template-columns:24px 1fr auto;gap:8px;margin-top:8px;align-items:center}
-.dvl .n{font-weight:900;color:#B08B5B;text-align:center}
-.dvl .ns{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.dvl .ns>*{flex:1 1 150px;margin:0!important}
+.dvl{display:grid;grid-template-columns:46px 1fr auto;gap:8px;margin-top:8px;align-items:center}
+.dvl .n{font-weight:900;color:#B08B5B;font-size:13px;white-space:nowrap}
+.dvl .ns{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.dvl .ns>*{flex:1 1 130px;margin:0!important}
 .dvl .fixo{padding:12px;border-radius:12px;background:#F4EEE2;font-weight:800;font-size:14px}
 .dvl input.b{background:#FFFDF9;border-style:dashed}
 .dvl .mais1{flex:0 0 auto!important;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:10px 12px;font-weight:800;cursor:pointer;white-space:nowrap;font-size:13px}
 .dvl .v{font-weight:900;white-space:nowrap;font-size:14px}
-@media (max-width:480px){.dvl{grid-template-columns:20px 1fr}.dvl .v{grid-column:2;font-size:13px;margin-top:-4px}}
+@media (max-width:480px){.dvl{grid-template-columns:42px 1fr}.dvl .v{grid-column:2;font-size:13px;margin-top:-4px}}
 .dv-mais{margin-top:8px;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:9px 12px;font-weight:800;width:100%}
 .dv-sit{font-size:13px;margin:8px 0}
 .partes{text-align:left;background:#FBF6EC;border-radius:16px;padding:14px;margin:12px 0}
@@ -1224,13 +1224,13 @@ function renderResumo() {
 // ---------- dividir o pagamento ----------
 // cada linha é um PIX: o nome e lacunas para mais gente no mesmo PIX ("+ pessoa" abre outra).
 // Cada nome a mais tira uma linha do fim. Linha sem nome fica no PIX de quem reserva.
-const dv = { ex0: [''], pg: [], sig: '', excesso: 0 };
+const dv = { ex0: [], pg: [], sig: '', excesso: 0 };
 const dvCheios = (ex) => ex.filter((x) => String(x).trim()).length;
 function dvAjusta(N) {
   const livres = N - 1 - dvCheios(dv.ex0);
   const soma = () => dv.pg.reduce((t, x) => t + 1 + dvCheios(x.ex), 0);
   while (soma() > livres) { const k = [...dv.pg.keys()].reverse().find((i) => !dv.pg[i].a.trim() && !dvCheios(dv.pg[i].ex)); if (k === undefined) break; dv.pg.splice(k, 1); }
-  while (soma() < livres) dv.pg.push({ a: '', ex: [''] });
+  while (soma() < livres) dv.pg.push({ a: '', ex: [] });
   dv.excesso = Math.max(0, soma() - livres);
 }
 function dvRender(N, por) {
@@ -1241,8 +1241,8 @@ function dvRender(N, por) {
   if (sig === dv.sig) return; dv.sig = sig;
   let i = 0;
   const vx = (n) => brl(Math.round(por * n * 100) / 100);
-  const extras = (ex, k) => ex.map((v, j) => `<input class="b" data-x="${k}:${j}" maxlength="40" placeholder="+ mais alguém no mesmo PIX" value="${escH(v)}">`).join('') + `<button type="button" class="mais1" data-mais="${k}">+ pessoa</button>`;
-  const linha = (k, primeiro, ex) => `<div class="dvl"><span class="n">${++i}</span><div class="ns">${primeiro}${extras(ex, k)}</div><span class="v">${vx(1 + dvCheios(ex))}</span></div>`;
+  const extras = (ex, k) => ex.map((v, j) => `<input class="b" data-x="${k}:${j}" maxlength="40" placeholder="Nome" value="${escH(v)}">`).join('') + `<button type="button" class="mais1" data-mais="${k}">+ pessoa</button>`;
+  const linha = (k, primeiro, ex) => `<div class="dvl"><span class="n">PIX ${++i}</span><div class="ns">${primeiro}${extras(ex, k)}</div><span class="v">${vx(1 + dvCheios(ex))}</span></div>`;
   const ae = document.activeElement; const foco = ae && lista.contains(ae) ? (ae.dataset.a !== undefined ? `[data-a="${ae.dataset.a}"]` : ae.dataset.x ? `[data-x="${ae.dataset.x}"]` : null) : null;
   lista.innerHTML = linha('r', `<div class="fixo">${escH(meu)}</div>`, dv.ex0) + dv.pg.map((x, k) => linha(k, `<input data-a="${k}" maxlength="40" placeholder="Nome" value="${escH(x.a)}">`, x.ex)).join('');
   const exDe = (k) => k === 'r' ? dv.ex0 : dv.pg[+k].ex;
@@ -1251,6 +1251,7 @@ function dvRender(N, por) {
     const [k, j] = inp.dataset.x.split(':'); const ex = exDe(k); const antes = !!ex[+j].trim(); ex[+j] = inp.value;
     if (antes !== !!inp.value.trim()) { dvConta(); const el = lista.querySelector(`[data-x="${inp.dataset.x}"]`); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } else dvResumo();
   });
+  lista.querySelectorAll('[data-x]').forEach((inp) => inp.onblur = () => { if (inp.value.trim()) return; const [k, j] = inp.dataset.x.split(':'); setTimeout(() => { const ex = exDe(k); if (ex[+j] !== undefined && !String(ex[+j]).trim()) { ex.splice(+j, 1); dv.sig = ''; dvConta(); } }, 150); });
   lista.querySelectorAll('[data-mais]').forEach((bt) => bt.onclick = () => { const ex = exDe(bt.dataset.mais); ex.push(''); dv.sig = ''; dvConta(); const el = lista.querySelector(`[data-x="${bt.dataset.mais}:${ex.length - 1}"]`); if (el) el.focus(); });
   if (foco) { const el = lista.querySelector(foco); if (el) el.focus(); }
 }

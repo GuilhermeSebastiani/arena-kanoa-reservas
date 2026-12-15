@@ -127,16 +127,16 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .dv-chk{display:flex;gap:10px;align-items:flex-start;background:#FDF3E7;border:2px solid #F3D9B8;border-radius:14px;padding:12px;margin:10px 0 4px;cursor:pointer;font-weight:600}
 .dv-chk input{width:20px!important;height:20px;margin-top:2px;flex:none;accent-color:#F46A18}
 .dv-chk small{display:block;font-weight:500;color:#746653;font-size:12px}
-.pagadores .pl{display:grid;grid-template-columns:28px 1fr 96px;gap:8px;margin-top:6px;align-items:center}
+.pagadores .pl{display:grid;grid-template-columns:50px 1fr 96px;gap:8px;margin-top:6px;align-items:center}
 .pagadores .pl .ns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.pagadores .pl .ns>*{flex:1 1 170px}
 .pagadores .pl .mais1{flex:0 0 auto;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:9px 12px;font-weight:800;cursor:pointer;white-space:nowrap}
-.pagadores .pl .n{font-weight:900;color:#B08B5B;text-align:center}
+.pagadores .pl .n{font-weight:900;color:#B08B5B;font-size:13px;white-space:nowrap}
 .pagadores .pl .fixo{padding:11px 12px;border-radius:12px;background:#F4EEE2;font-weight:800}
 .pagadores .pl .v{text-align:right;font-weight:900;white-space:nowrap}
 .pagadores .pl.dono .fixo{background:#E3F4EC;color:#14613F}.pagadores .pl.dono .v{color:#14613F;font-size:13px}
 .pagadores .pl input{margin:0}
 .pagadores .pl input.b{background:#FFFDF9;border-style:dashed}
-@media (max-width:640px){.pagadores .pl{grid-template-columns:22px 1fr}.pagadores .pl .v{grid-column:2;text-align:left;font-size:13px;margin-top:-4px}}
+@media (max-width:640px){.pagadores .pl{grid-template-columns:44px 1fr}.pagadores .pl .v{grid-column:2;text-align:left;font-size:13px;margin-top:-4px}}
 .pagadores .pg .resp-nome{padding:11px 12px;border-radius:12px;background:#F4EEE2;font-weight:800}
 .pagadores .pg button{border:0;background:#FBE3E1;color:#B3261E;border-radius:10px;height:38px;font-weight:900;cursor:pointer}
 .pagadores .mais{margin-top:8px;border:2px dashed #E5D8BF;background:#fff;border-radius:12px;padding:8px 12px;font-weight:800;cursor:pointer}
@@ -765,7 +765,7 @@ function conta() {
 }
 // pagadores: uma linha por PIX. Cada linha tem o nome e lacunas para mais gente no mesmo PIX ("+ pessoa" abre outra lacuna).
 // Cada nome a mais numa linha tira uma linha do fim (aquela pessoa já está nesse PIX). Linha sem nome fica no PIX do responsável.
-nv.pg = []; nv.respEx = [''];
+nv.pg = []; nv.respEx = [];
 const cheios = (ex) => ex.filter((x) => String(x).trim()).length;
 function nomeResp() { return euSouResp() ? meuDono : $('#n-resp').value.trim(); }
 const respPaga = () => { const n = nomeResp(); return !!n && !nv.donos.includes(n); };
@@ -777,7 +777,7 @@ function ajustaLinhas(P) {
     const k = [...nv.pg.keys()].reverse().find((i) => !nv.pg[i].a.trim() && !cheios(nv.pg[i].ex));
     if (k === undefined) break; nv.pg.splice(k, 1);
   }
-  while (soma() < livres) nv.pg.push({ a: '', ex: [''] });
+  while (soma() < livres) nv.pg.push({ a: '', ex: [] });
   pgExcesso = Math.max(0, soma() - livres);
 }
 let pgSig = '';
@@ -797,8 +797,8 @@ function sitPagadores(por, pag) {
   const sig = JSON.stringify([temResp, nomeResp(), nv.respEx.map((x) => !!x.trim()), nv.pg.map((x) => x.ex.map((y) => !!y.trim())), por]);
   if (sig !== pgSig) {
     pgSig = sig; let i = 0;
-    const extras = (ex, k) => ex.map((v, j) => `<input class="b" data-x="${k}:${j}" placeholder="+ mais alguém no mesmo PIX" value="${esc(v)}">`).join('') + `<button type="button" class="mais1" data-mais="${k}">+ pessoa</button>`;
-    const linha = (k, primeiro, ex) => `<div class="pl"><span class="n">${++i}</span><div class="ns">${primeiro}${extras(ex, k)}</div><span class="v">${brlx(1 + cheios(ex))}</span></div>`;
+    const extras = (ex, k) => ex.map((v, j) => `<input class="b" data-x="${k}:${j}" placeholder="Nome" value="${esc(v)}">`).join('') + `<button type="button" class="mais1" data-mais="${k}">+ pessoa</button>`;
+    const linha = (k, primeiro, ex) => `<div class="pl"><span class="n">PIX ${++i}</span><div class="ns">${primeiro}${extras(ex, k)}</div><span class="v">${brlx(1 + cheios(ex))}</span></div>`;
     let h = temResp ? linha('r', `<div class="fixo">${esc(nomeResp())}</div>`, nv.respEx) : '';
     h += nv.pg.map((x, k) => linha(k, `<input data-a="${k}" placeholder="Nome" value="${esc(x.a)}">`, x.ex)).join('');
     const ae = document.activeElement; const foco = ae && lista.contains(ae) ? (ae.dataset.a !== undefined ? `[data-a="${ae.dataset.a}"]` : ae.dataset.x ? `[data-x="${ae.dataset.x}"]` : null) : null;
@@ -809,6 +809,7 @@ function sitPagadores(por, pag) {
       const [k, j] = inp.dataset.x.split(':'); const ex = exDe(k); const antes = !!ex[+j].trim(); ex[+j] = inp.value;
       if (antes !== !!inp.value.trim()) { conta(); const el = lista.querySelector(`[data-x="${inp.dataset.x}"]`); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } else resumoPg(por);
     });
+    lista.querySelectorAll('[data-x]').forEach((inp) => inp.onblur = () => { if (inp.value.trim()) return; const [k, j] = inp.dataset.x.split(':'); setTimeout(() => { const ex = exDe(k); if (ex[+j] !== undefined && !String(ex[+j]).trim()) { ex.splice(+j, 1); pgSig = ''; conta(); } }, 150); });
     lista.querySelectorAll('[data-mais]').forEach((bt) => bt.onclick = () => { const k = bt.dataset.mais; const ex = exDe(k); ex.push(''); pgSig = ''; conta(); const el = lista.querySelector(`[data-x="${k}:${ex.length - 1}"]`); if (el) el.focus(); });
     if (foco) { const el = lista.querySelector(foco); if (el) el.focus(); }
   }
@@ -883,7 +884,7 @@ function linksPartes(r) {
   $('#n-copiar-grupo').onclick = () => navigator.clipboard.writeText(r.mensagemGrupo).then(() => $('#n-copiar-grupo').textContent = 'Mensagem copiada! Cole no grupo');
 }
 function limpaNova(data) {
-  $('#n-pg-lista').innerHTML = ''; nv.pg = []; nv.respEx = ['']; pgSig = ''; $('#n-div').checked = false;
+  $('#n-pg-lista').innerHTML = ''; nv.pg = []; nv.respEx = []; pgSig = ''; $('#n-div').checked = false;
   ['#n-valor', '#n-resp', '#n-tel', '#n-obs', '#n-obs2', '#n-jog'].forEach((k) => $(k).value = '');
   $('#n-fixo').checked = false; nv.ini = null; nv.fim = null; nv.quadras = []; nv.donos = [];
   document.querySelectorAll('[data-dono]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
