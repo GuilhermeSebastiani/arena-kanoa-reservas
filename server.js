@@ -1026,7 +1026,7 @@ function estornosDoGrupo(rows) {
   const total = linhasHist(mestre).filter((h) => /PIX devolvido: reserva cancelada|PIX contestado/.test(h.acao)).pop();
   if (total && mestre.status === 'cancelada') return [{ id: mestre.id, valor: L.round2(Number(mestre.valor_pix) || 0), data: total.data, como: /contestado/.test(total.acao) ? 'contestado no banco' : 'devolvido no Mercado Pago', r: mestre }];
   let painel = 0;
-  for (const r of rows) for (const h of linhasHist(r)) { const mm = /devolveu (R\$\s?[\d.]+,\d{2}) no PIX/.exec(h.acao); if (mm) { const v = numBR(mm[1]); painel += v; out.push({ id: r.id, valor: v, data: h.data, como: `cancelado pelo painel (${h.quem})`, r }); } }
+  for (const r of rows) for (const h of linhasHist(r)) { const mm = /devolveu (R\$\s?[\d.]+,\d{2}) no PIX/.exec(h.acao); if (mm) { const v = numBR(mm[1]); painel += v; out.push({ id: r.id, valor: v, data: h.data, como: /\(dono\)/.test(h.acao) ? `parte do dono devolvida (${h.quem})` : `cancelado pelo painel (${h.quem})`, r }); } }
   const parc = linhasHist(mestre).map((h) => ({ h, mm: /devolução parcial de (R\$\s?[\d.]+,\d{2})/.exec(h.acao) })).filter((x) => x.mm).map((x) => ({ v: numBR(x.mm[1]), data: x.h.data }));
   const maxParc = parc.reduce((a, x) => (x.v > a.v ? x : a), { v: 0, data: null });
   if (maxParc.v > painel + 0.009) out.push({ id: mestre.id, valor: L.round2(maxParc.v - painel), data: maxParc.data, como: 'devolução parcial no Mercado Pago', r: mestre });
@@ -1654,6 +1654,21 @@ async function rotear(req, res) {
         await registrar(r.id, eu, `cancelou e devolveu ${reais(valor)} no PIX${dev.teste ? ' (teste)' : ''}`);
         avisos.enviar(`↩️ *PIX devolvido: ${reais(valor)}*\n${r.resp} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}\nHorário liberado. (por ${quemE(eu)})`).catch(() => {});
         return send(res, 200, { ok: true, valor });
+      }
+      else if (b.acao === 'devolver_donos') {
+        // donos que jogaram numa reserva paga inteira por outra pessoa: devolve a parte deles no PIX de quem pagou
+        if (r.status !== 'confirmada' || !r.mp_payment_id || r.mp_payment_id === 'partes' || !(Number(r.valor_pix) > 0)) return erro(res, 400, 'Só dá para devolver em reserva paga num PIX só.');
+        const N = Math.floor(Number(b.jogadores) || 0); if (N < 2 || N > 40) return erro(res, 400, 'Diga quantas pessoas jogaram.');
+        const ja = (r.historico || '').split('\n').map((l) => (/parte de (\S+) \(dono\)/.exec(l) || [])[1]).filter(Boolean);
+        const donos = [...new Set((Array.isArray(b.donos) ? b.donos : []).filter((d) => DONOS.includes(d) && !ja.includes(d)))];
+        if (!donos.length) return erro(res, 400, 'A parte desses donos já foi devolvida.');
+        const por = Math.floor(Number(r.valor) * 100 / N) / 100; const valor = L.round2(por * donos.length);
+        const devolvido = (r.historico || '').split('\n').reduce((t, l) => { const mm = /devolveu (R\$\s?[\d.]+,\d{2}) no PIX/.exec(l); return t + (mm ? numBR(mm[1]) : 0); }, 0);
+        if (valor > Number(r.valor_pix) - devolvido + 0.001) return erro(res, 400, 'O valor passa do que foi pago no PIX.');
+        const dev = await mp.devolver(r.mp_payment_id, valor, `donos-${r.id}-${donos.join('-')}`);
+        for (const d of donos) await registrar(r.id, eu, `devolveu ${reais(por)} no PIX · parte de ${d} (dono) · ${N} jogaram${dev.teste ? ' (teste)' : ''}`);
+        avisos.enviar(`↩️ *PIX devolvido: ${reais(valor)}* (parte dos donos)\n${r.resp} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}\n${N} jogaram · ${reais(por)} cada · donos: ${donos.join(', ')} (por ${quemE(eu)})`).catch(() => {});
+        return send(res, 200, { ok: true, valor, por, donos });
       }
       else if (b.acao === 'remarcar') {
         // muda o dia/horário mantendo a duração e o número de quadras (o valor pago continua o mesmo)

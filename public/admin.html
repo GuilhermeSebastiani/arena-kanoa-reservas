@@ -583,22 +583,47 @@ async function listaManut() {
 }
 
 // ---------- quem joga no fixo (entra no ranking) ----------
-async function abrirQuemJoga(chave, nome, depois, inicial, avulsa) {
+async function abrirQuemJoga(chave, nome, depois, inicial, avulsa, res) {
+  // reserva paga num PIX só: dono que jogou pode ter a parte dele devolvida para quem pagou
+  const pix = res && res.status === 'confirmada' && res.mp_payment_id && res.mp_payment_id !== 'partes' && Number(res.valor_pix) > 0 ? res : null;
+  const jaDev = pix ? (pix.historico || '').split('\n').map((l) => (/parte de (\S+) \(dono\)/.exec(l) || [])[1]).filter(Boolean) : [];
+  const marcar = {};
+  const devHtml = () => {
+        if (!pix) return '';
+        const N = nomes.filter((n) => n.trim()).length; const ds = DONOS.filter((d) => nomes.some((n) => n.trim().toLowerCase() === d.toLowerCase()));
+        if (!ds.length || N < 2) return '';
+        const por = Math.floor(Number(pix.valor) * 100 / N) / 100;
+        return `<div class="conta" style="margin-top:10px"><b>Donos que jogaram</b> · ${brl(pix.valor)} ÷ ${N} = ${brl(por)} cada<br>${ds.map((d) => jaDev.includes(d) ? `<div>✅ Parte de ${d} já devolvida</div>` : `<label class="dv-chk" style="margin-top:4px"><input type="checkbox" data-dev="${d}" ${marcar[d] ? 'checked' : ''}> <span>Devolver a parte de <b>${d}</b> (${brl(por)}) no PIX de ${esc(pix.resp || 'quem pagou')}</span></label>`).join('')}</div>`;
+  };
+  const devBind = () => m.querySelectorAll('[data-dev]').forEach((x) => x.onchange = () => { marcar[x.dataset.dev] = x.checked; });
   let c; try { c = await api('/admin/api/config'); } catch { c = {}; }
   const nomes = [...((c.quemJoga || {})[chave] || [])]; if (!nomes.length) { if (inicial) nomes.push(inicial); nomes.push(''); }
   let m = $('#qj'); if (!m) { m = document.createElement('div'); m.id = 'qj'; m.className = 'modal-fundo'; document.body.appendChild(m); }
   const render = () => {
     m.innerHTML = `<div class="modal"><button class="fecha" type="button">✕</button><h3>👥 Quem ${avulsa ? 'jogou' : 'joga'} · ${esc(nome)}</h3>
-      <p class="vazio" style="margin:0 0 10px">${avulsa ? 'Os nomes daqui entram no ranking "Quem mais joga" neste jogo (no lugar dos nomes do PIX). Não muda nada no pagamento.' : 'Os nomes daqui entram no ranking "Quem mais joga" em cada dia que o fixo acontecer.'}</p>
+      <p class="vazio" style="margin:0 0 10px">${avulsa ? 'Os nomes daqui entram no ranking "Quem mais joga" neste jogo (no lugar dos nomes do PIX). Não mexe no pagamento, a não ser que você marque para devolver a parte de um dono.' : 'Os nomes daqui entram no ranking "Quem mais joga" em cada dia que o fixo acontecer.'}</p>
       <div style="display:grid;gap:6px">${nomes.map((n, i) => `<div style="display:flex;gap:6px"><input data-i="${i}" value="${esc(n)}" placeholder="Nome" style="flex:1"><button type="button" class="b dan" data-rm="${i}">✕</button></div>`).join('')}</div>
       <button type="button" class="b" id="qj-mais" style="margin-top:8px">+ pessoa</button>
+      <div id="qj-dev">${devHtml()}</div>
       <button class="btn" type="button" id="qj-ok" style="margin-top:12px">Salvar</button><div class="msg" id="qj-msg"></div></div>`;
     m.querySelector('.fecha').onclick = () => { m.hidden = true; };
-    m.querySelectorAll('input[data-i]').forEach((i) => i.oninput = () => { nomes[i.dataset.i] = i.value; });
+    m.querySelectorAll('input[data-i]').forEach((i) => { i.oninput = () => { nomes[i.dataset.i] = i.value; }; i.onchange = () => { if (pix) { $('#qj-dev').innerHTML = devHtml(); devBind(); } }; });
+    devBind();
     m.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { nomes.splice(Number(b.dataset.rm), 1); render(); });
     $('#qj-mais').onclick = () => { nomes.push(''); render(); const ins = m.querySelectorAll('input[data-i]'); ins[ins.length - 1].focus(); };
     $('#qj-ok').onclick = async () => {
-      try { const r = await api('/admin/api/quem-joga', { method: 'POST', body: JSON.stringify({ chave, nomes }) }); $('#qj-msg').className = 'msg ok'; $('#qj-msg').textContent = r.nomes.length ? `Salvo: ${r.nomes.join(', ')}` : 'Lista apagada.'; depois && depois(); setTimeout(() => { m.hidden = true; }, 900); }
+      try {
+        const r = await api('/admin/api/quem-joga', { method: 'POST', body: JSON.stringify({ chave, nomes }) });
+        const devs = Object.keys(marcar).filter((d) => marcar[d] && !jaDev.includes(d) && nomes.some((n) => n.trim().toLowerCase() === d.toLowerCase()));
+        let extra = '';
+        if (pix && devs.length) {
+          const N = nomes.filter((n) => n.trim()).length; const por = Math.floor(Number(pix.valor) * 100 / N) / 100;
+          if (confirm(`Devolver ${brl(por * devs.length)} no PIX de ${pix.resp} (parte de ${devs.join(' e ')})? A devolução no Mercado Pago não pode ser desfeita.`)) {
+            const d = await api(`/admin/api/reservas/${pix.id}`, { method: 'POST', body: JSON.stringify({ acao: 'devolver_donos', donos: devs, jogadores: N }) });
+            extra = ` · Devolvido ${brl(d.valor)} no PIX de ${pix.resp}.`;
+          }
+        }
+        $('#qj-msg').className = 'msg ok'; $('#qj-msg').textContent = (r.nomes.length ? `Salvo: ${r.nomes.join(', ')}` : 'Lista apagada.') + extra; depois && depois(); setTimeout(() => { m.hidden = true; }, 900); }
       catch (e) { $('#qj-msg').className = 'msg err'; $('#qj-msg').textContent = e.message; }
     };
   };
@@ -884,7 +909,7 @@ function bindAcoes(depois = carregarAgenda) {
   });
   document.querySelectorAll('[data-pre]').forEach((b) => b.onclick = () => confirmarPre((window.__lista || []).find((x) => x.id === b.dataset.pre) || (window.__busca || []).find((x) => x.id === b.dataset.pre)));
   document.querySelectorAll('[data-cobrar]').forEach((b) => b.onclick = () => cobrarBloqueio((window.__lista || []).find((x) => x.id === b.dataset.cobrar) || (window.__busca || []).find((x) => x.id === b.dataset.cobrar)));
-  document.querySelectorAll('[data-qj]').forEach((b) => { if (!b.onclick) b.onclick = () => abrirQuemJoga(b.dataset.qj, b.dataset.qjn, depois, b.dataset.qji, !!b.dataset.qjavulsa); });
+  document.querySelectorAll('[data-qj]').forEach((b) => { if (!b.onclick) b.onclick = () => abrirQuemJoga(b.dataset.qj, b.dataset.qjn, depois, b.dataset.qji, !!b.dataset.qjavulsa, b.dataset.qjavulsa ? ((window.__lista || []).find((x) => x.id === b.dataset.qj) || (window.__busca || []).find((x) => x.id === b.dataset.qj)) : null); });
   document.querySelectorAll('[data-extra]').forEach((b) => b.onclick = () => abrirExtra((window.__lista || []).find((x) => x.id === b.dataset.extra) || (window.__busca || []).find((x) => x.id === b.dataset.extra), depois));
   document.querySelectorAll('[data-remarcar]').forEach((b) => b.onclick = () => abrirRemarcar((window.__lista || []).find((x) => x.id === b.dataset.remarcar) || (window.__busca || []).find((x) => x.id === b.dataset.remarcar), depois));
   document.querySelectorAll('[data-fixo]').forEach((b) => b.onclick = async () => {
