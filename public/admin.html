@@ -103,6 +103,9 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .inst-modal .alerta{background:#FDE7D8;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
 .seg2{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .seg2 button{flex:1;min-width:120px;border:2px solid #E5D8BF;background:#fff;border-radius:12px;padding:10px;font-weight:800;cursor:pointer}
+.fer-lista{display:flex;flex-direction:column;gap:6px;margin:4px 0 10px}.fer-ano-g{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.fer-ano-g b{width:100%;font-size:13px;color:#7A6852}
+.fer-chip{display:inline-flex;align-items:center;gap:4px;background:#F4EBDD;border-radius:9px;padding:4px 4px 4px 9px;font-weight:800;font-size:13px}.fer-chip button{border:0;background:none;cursor:pointer;color:#B3261E;font-weight:900;padding:0 5px}.fer-chip.passou{opacity:.5}
+.fer-add{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.fer-add input{width:58px!important;margin:0!important;text-align:center}.fer-add input.fer-ano{width:80px!important}
 .seg-tipo button{min-width:0;padding:10px 6px}
 .seg2 button[aria-pressed="true"]{border-color:#F46A18;background:#FDE7D8;color:#9A4A10}
 .ngrade{display:grid;grid-template-columns:44px 1fr 1fr 14px 1fr 1fr;gap:4px;border:1px solid #E5D8BF;border-radius:16px;padding:10px;background:#fff;max-width:640px}
@@ -359,8 +362,11 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
           <div><label>Sinal do evento no PIX (%)</label><input type="number" min="1" max="100" id="c-sinal"></div>
           <div><label>Minutos segurando o horário</label><input type="number" min="10" max="120" id="c-hold"></div>
         </div>
-        <label>Feriados (um por linha, AAAA-MM-DD)</label>
-        <textarea id="c-feriados"></textarea>
+        <label>Feriados</label>
+        <textarea id="c-feriados" hidden></textarea>
+        <div id="fer-lista" class="fer-lista"></div>
+        <div class="fer-add"><input id="fer-d" inputmode="numeric" maxlength="2" placeholder="DD"><span>/</span><input id="fer-m" inputmode="numeric" maxlength="2" placeholder="MM"><span>/</span><input id="fer-a" inputmode="numeric" maxlength="4" placeholder="AAAA" class="fer-ano"><button type="button" class="b pri" id="fer-ok">+ Adicionar feriado</button></div>
+        <div class="msg" id="fer-msg"></div>
         <button class="btn">Salvar configurações</button>
         <div class="msg" id="c-msg"></div>
       </form>
@@ -986,6 +992,24 @@ async function carregaDia() {
   }
   horasPadrao(); renderGrade(); conta();
 }
+// ---------- feriados: mostra DD/MM/AAAA, guarda AAAA-MM-DD ----------
+const ferLer = () => [...new Set($('#c-feriados').value.split(/\s+/).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)))].sort();
+function ferRender() {
+  const fs = ferLer(); const hoje = hojeStr(); const anos = [...new Set(fs.map((f) => f.slice(0, 4)))];
+  $('#fer-lista').innerHTML = anos.length ? anos.map((a) => `<div class="fer-ano-g"><b>${a}</b>${fs.filter((f) => f.startsWith(a)).map((f) => `<span class="fer-chip ${f < hoje ? 'passou' : ''}">${f.slice(8)}/${f.slice(5, 7)}/${f.slice(0, 4)}<button type="button" data-fer-x="${f}" title="Tirar">✕</button></span>`).join('')}</div>`).join('') : '<span class="vazio">Nenhum feriado cadastrado.</span>';
+  $('#fer-lista').querySelectorAll('[data-fer-x]').forEach((b) => b.onclick = () => { if (!confirm(`Tirar o feriado ${b.dataset.ferX.split('-').reverse().join('/')}?`)) return; $('#c-feriados').value = ferLer().filter((f) => f !== b.dataset.ferX).join('\n'); ferRender(); ferSalvar('Feriado tirado.'); });
+}
+function ferSalvar(txt) { $('#fer-msg').className = 'msg ok'; $('#fer-msg').textContent = txt; $('#f-cfg').requestSubmit(); }
+['#fer-d', '#fer-m'].forEach((s, i) => $(s).oninput = () => { if ($(s).value.length === 2) $(['#fer-m', '#fer-a'][i]).focus(); });
+$('#fer-a').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#fer-ok').click(); } };
+$('#fer-ok').onclick = () => {
+  const d = $('#fer-d').value.padStart(2, '0'), m = $('#fer-m').value.padStart(2, '0'), a = $('#fer-a').value;
+  const iso = `${a}-${m}-${d}`; const dt = new Date(`${iso}T12:00:00`);
+  if (!/^\d{4}$/.test(a) || isNaN(dt) || dt.getDate() !== Number(d) || dt.getMonth() + 1 !== Number(m)) { $('#fer-msg').className = 'msg err'; $('#fer-msg').textContent = 'Data inválida. Preencha dia, mês e ano (ex.: 13 / 05 / 2027).'; return; }
+  if (ferLer().includes(iso)) { $('#fer-msg').className = 'msg err'; $('#fer-msg').textContent = 'Esse feriado já está na lista.'; return; }
+  $('#c-feriados').value = [...ferLer(), iso].sort().join('\n'); ferRender();
+  $('#fer-d').value = ''; $('#fer-m').value = ''; $('#fer-a').value = ''; ferSalvar(`Feriado ${d}/${m}/${a} adicionado.`);
+};
 // pré-reserva vira reserva de verdade: abre a Nova reserva já preenchida (evento se era a Arena toda, quadra se eram quadras)
 async function confirmarPre(r) {
   if (!r) return;
@@ -1242,7 +1266,7 @@ async function carregarCfg() {
   $('#c-a-sem').value = c.precos.arena.semana; $('#c-a-fds').value = c.precos.arena.fimDeSemana === 'salarioMinimo' ? 0 : c.precos.arena.fimDeSemana;
   $('#c-q-sem').value = c.precos.quiosque.semana; $('#c-q-fds').value = c.precos.quiosque.fimDeSemana;
   $('#c-sinal').value = c.sinalEventoPct; $('#c-hold').value = c.holdMin;
-  $('#c-feriados').value = (c.feriados || []).join('\n');
+  $('#c-feriados').value = (c.feriados || []).join('\n'); ferRender();
 }
 $('#f-cfg').onsubmit = async (e) => {
   e.preventDefault();
