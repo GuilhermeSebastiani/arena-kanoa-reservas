@@ -933,6 +933,7 @@ function tocarGrade(hora, c) {
   if (passou(hora)) return;
   st.inicio = hora; st.quadraEscolhida = st.quadras >= 2 ? null : c;
   if (st.durAtalho && livreEm(hora, st.durAtalho, c)) st.dur = st.durAtalho;
+  else if (st.durAtalho && livreEm(hora, menorDur(), c)) { st.dur = menorDur(); aviso(`A partir das ${hora} só cabe ${fmtDur(menorDur())} (o horário seguinte já está reservado).`, true); }
   else {
     st.dur = null;
     if (!livreEm(hora, menorDur(), c)) {
