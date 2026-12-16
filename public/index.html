@@ -166,10 +166,10 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:30px 16px}
 .foto-btn{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--paper);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;color:var(--ink)}
 .foto-btn svg{width:16px;height:16px}
 .qcorpo{position:relative;display:grid;grid-auto-rows:38px;gap:3px;border-radius:12px;padding:0;isolation:isolate}
-.qcorpo::before{content:"";position:absolute;inset:0;border-radius:12px;background:var(--foto) var(--pos,center) / cover no-repeat;opacity:.9;z-index:-1}
+.qcorpo::before{content:none}
 .qcorpo .c{display:grid;grid-template-columns:1fr 1fr;gap:3px}
 .qcorpo .c > *{height:38px;border-radius:8px;border:1px solid rgba(255,255,255,.75);background:rgba(240,247,242,.42);padding:0;font:700 12px var(--body);color:var(--ink);display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;backdrop-filter:saturate(.9)}
-.qcorpo .c button{cursor:pointer}
+.qcorpo .c button{cursor:pointer;background:#E9F6EE;border:1.5px solid #8FCBA6}
 .qcorpo .c button:active{transform:scale(.96)}
 .qcorpo .c .x{background:rgba(252,224,221,.94);border-color:#F2A9A2}
 .qcorpo .c .x::after{content:"✕";font:900 19px/1 var(--body);color:#D62D20}
@@ -420,6 +420,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 .promo-box .pt{font:900 13px var(--display);text-transform:uppercase;color:#C2410C;letter-spacing:.5px}
 .promo-box s{color:var(--muted)}
 
+.cal button.cheio{background:#FFF3D6;border-color:#C98A12;color:#7A5205}.cal button .tag.cheio{font:800 6.2px/1 var(--body);text-transform:uppercase;color:#7A5205}@media (min-width:500px){.cal button .tag.cheio{font-size:9px}}
 .cal button .oc{position:absolute;left:0;right:0;bottom:0;background:rgba(214,45,32,.32);border-top:2px solid rgba(214,45,32,.75);pointer-events:none}
 .cal button{z-index:0}.cal button>*{position:relative;z-index:1}.cal button .oc{z-index:0;position:absolute}
 .filtro{background:#fff;border:1px solid var(--line,#E3D7C7);border-radius:14px;padding:10px 12px;margin:10px 0 0}
@@ -436,9 +437,9 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 .pagto button b{font:900 17px var(--display)}
 .pagto button[aria-pressed=true]{border-color:#F46A18;background:#FFF1E4}
 
-.esportes{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 0;background:#fff;border:1px solid var(--line,#E3D7C7);border-radius:14px;padding:10px 12px}
+.esportes{display:grid;grid-template-columns:auto 1fr 1fr 1fr;align-items:center;gap:6px;margin:10px 0 0;background:#fff;border:1px solid var(--line,#E3D7C7);border-radius:14px;padding:10px 12px}
 .esportes>b{font:800 14px var(--body);margin-right:2px}
-.esportes .chip{font-weight:700}
+.esportes .chip{font-weight:700;padding-left:6px;padding-right:6px;font-size:13px;white-space:nowrap;justify-content:center}
 .modal-av{position:fixed;inset:0;background:rgba(20,14,8,.55);z-index:80;display:flex;align-items:center;justify-content:center;padding:20px}
 .modal-av[hidden]{display:none}
 .modal-av .box{background:#FBF6EC;border-radius:20px;max-width:380px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3);text-align:center}
@@ -490,7 +491,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
       <button type="button" class="chip" data-esp-sel="futevolei" aria-pressed="false">⚽ Futevôlei</button>
     </div>
     <details class="filtro" id="filtro">
-      <summary>🔎 Procurar por horário <span style="font-weight:500;color:var(--muted)">(opcional)</span></summary>
+      <summary>🔎 Tem um horário certo? <span style="font-weight:500;color:var(--muted)">Veja os dias em que ele está livre</span></summary>
       <div class="fl"><div><label for="f-ini">Das</label><select id="f-ini"></select></div><div><label for="f-fim">Até</label><select id="f-fim"></select></div></div>
       <div class="fq" id="f-qs"></div>
       <div class="info" id="f-info">Escolha o horário e o calendário mostra só os dias em que ele está livre.</div>
@@ -510,6 +511,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
       <div class="cal" id="cal"></div>
       <div class="legend">
         <span><i style="background:#C9EBD3;border:2px solid #3E9A5E"></i>Livre</span>
+        <span id="leg-cheio"><i style="background:#FFF3D6;border:2px solid #C98A12"></i>Quase cheio</span>
         <span><i style="background:#D6E4FA;border:2px solid #1E5BB8"></i>Reservado</span>
         <span><i style="background:linear-gradient(-35deg,transparent 44%,#8A7B66 44%,#8A7B66 56%,transparent 56%),#F6F1E8;border:1px solid var(--line)"></i>Já passou</span>
         <span><i style="background:var(--sea);width:6px;height:6px;border-radius:50%"></i>Fim de semana/feriado</span>
@@ -533,7 +535,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
     </div>
 
     <div id="bloco-quadra" hidden>
-      <h2>2. Quanto tempo? <span style="text-transform:none;letter-spacing:0;font:500 13px var(--body)">(atalho, opcional)</span></h2>
+      <h2>2. Quanto tempo vão jogar?</h2>
       <div id="tempo">
         <div class="durs" id="duracoes"></div>
         <div class="chips" id="nquadras" style="margin-top:10px"></div>
@@ -641,7 +643,7 @@ const fmtDur = (m) => m % 60 ? `${Math.floor(m/60)}h${m%60}` : `${m/60}h`;
 const fmtData = (d) => { const [y,m,dd] = d.split('-'); const w = new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR',{weekday:'long'}); return `${w}, ${dd}/${m}/${y}`; };
 const somaMin = (hhmm, min) => { const [h,m] = hhmm.split(':').map(Number); const t = h*60+m+min; return `${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`; };
 
-const st = { esporte: 'beach', esOk: null, filtro: null, pagarTotal: false, modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
+const st = { esporte: 'beach', esOk: null, filtro: null, pagarTotal: false, modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, durAtalho: 60, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
 const guarda = { get(){ try { return localStorage.getItem('arena_reserva'); } catch { return null; } }, set(v){ try { v ? localStorage.setItem('arena_reserva', v) : localStorage.removeItem('arena_reserva'); } catch {} } };
 
 // identificador deste aparelho (só para o bloqueio de quem gera PIX e não paga)
@@ -725,6 +727,7 @@ function diaLivre(d) {
 }
 
 function renderCal() {
+  { const lc = document.getElementById('leg-cheio'); if (lc) lc.hidden = st.tipo !== 'quadra'; }
   const [hy, hm] = st.cfg.hoje.split('-').map(Number);
   $('#mes-ant').disabled = st.ano < hy || (st.ano === hy && st.mes <= hm);
   const lim = new Date(`${st.cfg.hoje}T12:00:00`); lim.setDate(lim.getDate() + (st.tipo === 'quadra' ? (st.cfg.diasAntecedenciaQuadra || 30) : st.cfg.diasAntecedencia));
@@ -744,7 +747,7 @@ function renderCal() {
     else if (st.tipo === 'quadra' && st.filtro && !d.filtroOk && d.quadra) { b.className = 'fora'; b.disabled = true; b.title = 'Esse horário não está livre nesse dia'; }
     else if (!diaLivre(d) && (d.manut || (st.tipo === 'evento' && d.manutA))) { b.className = 'manut'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Manutenção</span>`; b.title = 'Em manutenção'; }
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
-    else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); if (d.ocup > 0) { b.innerHTML += `<span class="oc" style="height:${Math.max(8, Math.round(d.ocup * 100))}%"></span>`; b.title = `${Math.round(d.ocup * 100)}% dos horários de quadra ocupados`; } b.onclick = () => escolherDia(d.data); }
+    else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); if (d.ocup >= 0.5) { b.classList.add('cheio'); b.innerHTML = `${n}<span class="tag cheio">quase cheio</span>`; b.title = `${Math.round(d.ocup * 100)}% dos horários de quadra ocupados`; } b.onclick = () => escolherDia(d.data); }
     else { const pr = st.tipo === 'evento' && d.promo && (!st.espacoPref || st.espacoPref === d.promo.espaco); b.className = 'livre' + (pr ? ' promo' : '') + (d.data === st.data ? ' sel' : ''); if (pr) b.innerHTML = `${n}<span class="tag promo">PROMO</span>`; b.onclick = () => escolherDia(d.data); }
     b.setAttribute('aria-label', `${n} de ${MESES[st.mes-1]}${b.className === 'ocup' ? ', reservado' : b.disabled ? ', indisponível' : ''}`);
     cal.appendChild(b);
@@ -787,7 +790,7 @@ function renderDia() {
     renderGrade();
     $('#titulo-dados').textContent = '4. Seus dados';
   } else {
-    $('#espacos').innerHTML = st.dia.eventos.map((e) => {
+    $('#espacos').innerHTML = st.dia.eventos.filter((e) => !st.espacoPref || e.espaco === st.espacoPref).map((e) => {
       const info = ESPACOS[e.espaco];
       const sub = !e.livre ? 'Indisponível nesta data' : e.espaco === 'quiosque' && !st.dia.fimDeSemana ? `${info.sub} · a partir das 17h` : info.sub;
       return `<div class="esp" role="button" tabindex="${e.livre ? 0 : -1}" data-esp="${e.espaco}" aria-pressed="${e.espaco===st.espaco}" aria-disabled="${!e.livre}">
@@ -1053,7 +1056,7 @@ document.querySelectorAll('#sub-esp button').forEach((b) => b.onclick = () => {
 function fundoCal() {
   const card = $('#cal-card'); if (!card) return;
   let f = null, pos = 'center', tam = 'cover', op = .9, logo = false;
-  if (st.tipo === 'quadra') f = '/img/fundo/quadras.jpg';
+  if (st.tipo === 'quadra') { f = '/logo.png'; tam = 'min(70%, 420px) auto'; op = .13; logo = true; }
   else if ((st.espaco || st.espacoPref) === 'arena') f = '/img/fundo/arena.jpg';
   else if ((st.espaco || st.espacoPref) === 'quiosque') { f = '/img/fundo/quiosque.jpg'; pos = '75% 50%'; }
   else { f = '/logo.png'; tam = 'min(70%, 420px) auto'; op = .13; logo = true; }
@@ -1511,7 +1514,7 @@ function mostrarExpirou() {
   $('#passo-expirou').hidden = false; atualizaBarra();
 }
 async function novaReserva() {
-  st.reserva = null; st.inicio = null; st.espaco = null; st.data = null; st.dia = null; st.dur = null; st.durAtalho = null; st.quadraEscolhida = null;
+  st.reserva = null; st.inicio = null; st.espaco = null; st.data = null; st.dia = null; st.dur = null; st.durAtalho = 60; st.quadraEscolhida = null;
   ['#passo-pix', '#passo-ok', '#passo-expirou'].forEach((s) => $(s).hidden = true);
   $('#passo-escolha').hidden = false;
   $('#btn-pix').disabled = false;
