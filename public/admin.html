@@ -803,7 +803,7 @@ function partesHtml(r) {
 function msgGrupo(r) {
   const ps = JSON.parse(r.partes);
   const onde = `${r.quadras_num ? nomeQ(r.quadras_num) : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
-  return [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):', ...ps.map((x, i) => (x.restante || x.status === 'transferida') ? null : `• ${x.nome}: ${brl(x.valor)}${x.status === 'pago' ? ' ✅ pago' : ` → ${location.origin}/parte/${r.id}/${i}`}`).filter(Boolean), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
+  return [`🎾 ${onde}`, 'PIX de cada um (toque no seu link para pagar):', ...ps.map((x, i) => (x.restante || x.status === 'transferida') ? null : `• ${x.nome}${x.status === 'pago' ? ' ✅ pago' : ` · link para pagamento: ${location.origin}/parte/${r.id}/${i}`}`).filter(Boolean), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
 }
 function itemReserva(r) {
   const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? (r.manut ? `🔧 Manutenção · ${r.espaco === 'tudo' ? 'Arena toda (dia todo)' : r.espaco === 'arena-parcial' ? 'Arena toda' : nomeQ(r.quadras_num)}` : `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}`) : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`) + (r.tipo === 'quadra' ? ({ volei: ' · 🏐 Vôlei', futevolei: ' · ⚽ Futevôlei' }[r.esporte] || ' · 🎾 Beach') : '');

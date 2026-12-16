@@ -736,8 +736,8 @@ const quitada = (x) => x && (x.status === 'pago' || x.status === 'isento');
 const lerPartes = (r) => { try { const a = JSON.parse(r.partes || 'null'); return Array.isArray(a) ? a : null; } catch { return null; } };
 function textoGrupo(r, partes) {
   const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
-  const linhas = [`🎾 ${onde}`, 'PIX de cada um (toque no link para pagar):'];
-  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}: ${reais(x.valor)}${quitada(x) ? ' ✅ pago' : ` → ${BASE_PUB}/parte/${r.id}/${i}`}`); });
+  const linhas = [`🎾 ${onde}`, 'PIX de cada um (toque no seu link para pagar):'];
+  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}${quitada(x) ? ' ✅ pago' : ` · link para pagamento: ${BASE_PUB}/parte/${r.id}/${i}`}`); });
   linhas.push(`👀 Quem já pagou: ${BASE_PUB}/acompanhar/${r.id}`);
   return linhas.join('\n');
 }
