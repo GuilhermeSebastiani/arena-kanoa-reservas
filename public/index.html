@@ -83,6 +83,8 @@ h2{font:800 15px/1.2 var(--display);text-transform:uppercase;letter-spacing:.06e
 .card.cal-card::before{content:"";position:absolute;inset:0;z-index:-2;background:var(--fundo,none) var(--fundo-pos,center) / var(--fundo-tam,cover) no-repeat;opacity:var(--fundo-op,.0);transition:opacity .3s}
 .card.cal-card::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(255,255,255,.62),rgba(255,255,255,.5))}
 .card.cal-card.logo::after{background:none}
+.cal button .fer{position:absolute;bottom:2px;left:0;right:0;text-align:center;font:800 6.5px/1 var(--body);text-transform:uppercase;color:var(--sea);letter-spacing:-.02em}@media (min-width:500px){.cal button .fer{font-size:9px}}
+.cal button.ocup .fer,.cal button.passado .fer{display:none}
 .cal button .fds{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);width:4px;height:4px;border-radius:50%;background:var(--sea)}
 .cal button.sel .fds{background:var(--white)}
 .cal button.ocup .fds{display:none}
@@ -515,7 +517,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
         <span><i style="background:#C9EBD3;border:2px solid #3E9A5E"></i>Livre</span>
         <span><i style="background:#D6E4FA;border:2px solid #1E5BB8"></i>Reservado</span>
         <span><i style="background:linear-gradient(-35deg,transparent 44%,#8A7B66 44%,#8A7B66 56%,transparent 56%),#F6F1E8;border:1px solid var(--line)"></i>Já passou</span>
-        <span><i style="background:var(--sea);width:6px;height:6px;border-radius:50%"></i>Fim de semana/feriado</span>
+        <span><i style="background:var(--sea);width:6px;height:6px;border-radius:50%"></i>Fim de semana</span>
       </div>
     </div>
 
@@ -741,14 +743,14 @@ function renderCal() {
     const n = Number(d.data.slice(8));
     const b = document.createElement('button');
     b.type = 'button';
-    b.innerHTML = `${n}${d.aberto && d.fimDeSemana ? '<span class="fds"></span>' : ''}`;
+    b.innerHTML = `${n}${d.aberto && d.feriado ? '<span class="fer">Feriado</span>' : d.aberto && d.fimDeSemana ? '<span class="fds"></span>' : ''}`;
     const jaPassou = d.data < st.cfg.hoje || (d.data === st.cfg.hoje && !diaLivre(d));
     if (jaPassou) { b.className = 'passado'; b.disabled = true; }
     else if (!d.aberto || (st.tipo === 'quadra' && d.quadraFora)) { b.className = 'fora'; b.disabled = true; }
     else if (st.tipo === 'quadra' && st.filtro && !d.filtroOk && d.quadra) { b.className = 'fora'; b.disabled = true; b.title = 'Esse horário não está livre nesse dia'; }
     else if (!diaLivre(d) && (d.manut || (st.tipo === 'evento' && d.manutA))) { b.className = 'manut'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Manutenção</span>`; b.title = 'Em manutenção'; }
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
-    else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : '');  b.onclick = () => escolherDia(d.data); }
+    else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); if (d.ocup > 0) { b.innerHTML += `<span class="oc" style="height:${Math.max(8, Math.round(d.ocup * 100))}%"></span>`; b.title = `${Math.round(d.ocup * 100)}% dos horários de quadra ocupados`; } b.onclick = () => escolherDia(d.data); }
     else { const pr = st.tipo === 'evento' && d.promo && (!st.espacoPref || st.espacoPref === d.promo.espaco); b.className = 'livre' + (pr ? ' promo' : '') + (d.data === st.data ? ' sel' : ''); if (pr) b.innerHTML = `${n}<span class="tag promo">PROMO</span>`; b.onclick = () => escolherDia(d.data); }
     b.setAttribute('aria-label', `${n} de ${MESES[st.mes-1]}${b.className === 'ocup' ? ', reservado' : b.disabled ? ', indisponível' : ''}`);
     cal.appendChild(b);

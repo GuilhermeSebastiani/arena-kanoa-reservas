@@ -1309,7 +1309,8 @@ async function rotear(req, res) {
     const ate = `${ano}-${String(mes).padStart(2, '0')}-31`;
     let filtro = null;
     if (/^\d{2}:\d{2}$/.test(q.inicio || '') && /^\d{2}:\d{2}$/.test(q.fim || '') && q.fim > q.inicio) filtro = { inicio: q.inicio, fim: q.fim, quadras: Number(q.quadras) === 2 ? 2 : 1 };
-    return send(res, 200, { dias: L.resumoMes(c, ano, mes, await reservasEntre(de, ate), agoraISO(), filtro) });
+    const fer = new Set(c.feriados || []);
+    return send(res, 200, { dias: L.resumoMes(c, ano, mes, await reservasEntre(de, ate), agoraISO(), filtro).map((d) => (fer.has(d.data) ? { ...d, feriado: true } : d)) });
   }
   if (M === 'GET' && p === '/api/dia') {
     const c = await cfg();
