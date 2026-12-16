@@ -228,10 +228,7 @@ function eventoDisponivel(cfg, data, espaco, reservas, agoraISO) {
   const oc = ocupacaoDoDia(cfg, data, reservas, agoraISO);
   if (oc.bloqueioTotal || oc.manutArena) return false;
   if (oc.eventos.length) return false; // um evento por dia
-  if (espaco === 'arena') {
-    // não derruba quem já reservou quadra pelo site/painel; fixos cedem ao evento
-    if (oc.doDia.some((r) => r.tipo === 'quadra')) return false;
-  }
+  // evento tem preferência sobre as quadras (avulsas e fixos): quem tinha quadra é avisado para devolver ou remarcar
   return true;
 }
 

@@ -78,8 +78,8 @@ function textoFixo(m, rows, motivo) {
 }
 function avisarFixo(m, rows, motivo) { enviar(textoFixo(m, rows, motivo)).catch((e) => console.error('[aviso whatsapp]', e.message)); }
 function textoAfetados(ev, rows, painel) {
-  const linhas = [`⚠️ *Evento marcado em dia de fixo!*`, `Arena Completa · ${dataBR(ev.data)} · ${ev.resp || ''}`, 'Esses fixos já pagos precisam ser *devolvidos ou remarcados*:'];
-  for (const r of rows) linhas.push(`• ${r.resp} · ${r.inicio} às ${r.fim} · ${qNome(r.quadras_num) || r.quadras + ' quadra(s)'} · ${brl(r.valor)} · ${linkCliente(r.telefone)}`);
+  const linhas = [`⚠️ *Evento marcado em dia com quadra reservada!*`, `Arena Completa · ${dataBR(ev.data)} · ${ev.resp || ''}`, 'Essas quadras precisam ser *devolvidas ou remarcadas* (na Agenda: Remarcar ou Cancelar e devolver):'];
+  for (const r of rows) linhas.push(`• ${r.resp} (${r.tipo === 'fixo' ? 'fixo' : 'avulsa'}${r.status === 'pendente' ? ', ainda não pago' : ''}) · ${r.inicio} às ${r.fim} · ${qNome(r.quadras_num) || r.quadras + ' quadra(s)'} · ${brl(r.valor)} · ${linkCliente(r.telefone)}`);
   for (const f of painel) linhas.push(`• ${f.nome} (fixo do painel) · ${f.inicio} às ${f.fim} · ${f.quadras} quadra(s)`);
   return linhas.join('\n');
 }
