@@ -883,6 +883,14 @@ async function lembrarPartes() {
   for (const r of rs) {
     const partes = lerPartes(r); if (!partes) continue;
     const devendo = partes.filter((x) => !quitada(x) && x.status !== 'transferida');
+    // ninguém pagou e o horário já passou: a reserva não chegou a valer, então não cobra mais e marca como expirada
+    // (exceto bloqueio que virou PIX depois do jogo: aí jogaram de verdade e o PIX vale 7 dias)
+    const alguemPagou = partes.some((x) => x.status === 'pago');
+    if (r.status === 'pendente' && !alguemPagou && !/era um bloqueio/.test(r.obs || '')) {
+      await db.run("UPDATE reservas SET status = 'expirada' WHERE id = $1 OR grupo = $1", [r.id]);
+      await registrar(r.id, { nome: 'sistema' }, 'expirou: ninguém pagou o PIX e o horário já passou');
+      continue;
+    }
     if (!devendo.length || partes.some((x) => x.lembrado === a.data)) continue;
     const novas = await gerarPixPartes(r.id, true);
     novas.forEach((x) => { if (!quitada(x)) x.lembrado = a.data; });
