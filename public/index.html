@@ -670,7 +670,7 @@ async function iniciar() {
   const mAc = location.pathname.match(/^\/acompanhar\/([\w-]{36})$/);
   if (mAc) { try { return mostrarAcompanhar(await api(`/api/reservas/${mAc[1]}`)); } catch { return mostrarExpirou(); } }
   const mPar = location.pathname.match(/^\/parte\/([\w-]{36})\/(\d{1,2})$/);
-  if (mPar) { try { const r = await api(`/api/parte/${mPar[1]}/${mPar[2]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
+  if (mPar) { st.viaLink = true; try { const r = await api(`/api/parte/${mPar[1]}/${mPar[2]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
   const mPag = location.pathname.match(/^\/pagar\/([\w-]{36})$/);
   if (mPag) { try { const r = await api(`/api/reservas/${mPag[1]}`); if (r.status === 'pendente') return mostrarPix(r); if (r.status === 'confirmada') return mostrarOk(r); return mostrarExpirou(); } catch { return mostrarExpirou(); } }
   const pend = guarda.get();
@@ -1419,7 +1419,7 @@ function mostrarPix(r) {
   $('#btn-quem-paga').hidden = !podeMudar; $('#btn-quem-paga').onclick = () => mudarQuemPaga(r);
   if (r.partes) { $('#passo-pix h2').textContent = 'Pague a sua parte'; $('#status-txt').textContent = r.painel ? 'Pague pelo PIX abaixo. Assim que cair, aparece como pago para a galera.' : 'Pague a sua parte para garantir a quadra. Depois disso, a galera tem 1 hora para pagar: mande o link para eles!'; }
   $('#btn-simular').hidden = !st.cfg.modoTeste;
-  $('#contatos-pix').innerHTML = contatos(r, false);
+  $('#contatos-pix').innerHTML = st.viaLink && r.parte ? '' : contatos(r, false);
   window.scrollTo({ top: 0 });
   clearInterval(tick); clearInterval(poll);
   const fim = Date.parse(r.expiraEm);
@@ -1481,7 +1481,7 @@ function mostrarOk(r) {
   $('#resumo-ok').innerHTML = resumoReserva(r);
   renderPartes(r, $('#partes-ok'));
   if (r.partes && r.partes.lista.some((x) => x.status === 'pendente')) { if (!r.parte) $('#passo-ok h3').textContent = 'Quadra reservada!'; clearInterval(poll); poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); if (r.parte) n.parte = r.parte; $('#resumo-ok').innerHTML = r.parte ? resumoReserva({ ...n, partes: undefined }) : resumoReserva(n); renderPartes(n, $('#partes-ok'), !!r.parte); if (!n.partes.lista.some((x) => x.status === 'pendente')) { clearInterval(poll); $('#passo-ok h3').textContent = 'Tudo pago! Bom jogo 🎾'; } } catch {} }, 8000); }
-  $('#contatos-ok').innerHTML = contatos(r, true);
+  $('#contatos-ok').innerHTML = st.viaLink && r.parte ? '' : contatos(r, true);
   window.scrollTo({ top: 0 });
 }
 function mostrarAcompanhar(r) {
