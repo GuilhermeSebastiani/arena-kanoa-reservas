@@ -513,7 +513,6 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
       <div class="cal" id="cal"></div>
       <div class="legend">
         <span><i style="background:#C9EBD3;border:2px solid #3E9A5E"></i>Livre</span>
-        <span id="leg-cheio"><i style="background:#FFF3D6;border:2px solid #C98A12"></i>Quase cheio</span>
         <span><i style="background:#D6E4FA;border:2px solid #1E5BB8"></i>Reservado</span>
         <span><i style="background:linear-gradient(-35deg,transparent 44%,#8A7B66 44%,#8A7B66 56%,transparent 56%),#F6F1E8;border:1px solid var(--line)"></i>Já passou</span>
         <span><i style="background:var(--sea);width:6px;height:6px;border-radius:50%"></i>Fim de semana/feriado</span>
@@ -537,7 +536,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
     </div>
 
     <div id="bloco-quadra" hidden>
-      <h2>2. Quanto tempo vão jogar?</h2>
+      <h2>2. Quanto tempo vão jogar? <span style="text-transform:none;letter-spacing:0;font:500 13px var(--body)">(dá para mudar na tabela também)</span></h2>
       <div id="tempo">
         <div class="durs" id="duracoes"></div>
         <div class="chips" id="nquadras" style="margin-top:10px"></div>
@@ -729,7 +728,7 @@ function diaLivre(d) {
 }
 
 function renderCal() {
-  { const lc = document.getElementById('leg-cheio'); if (lc) lc.hidden = st.tipo !== 'quadra'; }
+
   const [hy, hm] = st.cfg.hoje.split('-').map(Number);
   $('#mes-ant').disabled = st.ano < hy || (st.ano === hy && st.mes <= hm);
   const lim = new Date(`${st.cfg.hoje}T12:00:00`); lim.setDate(lim.getDate() + (st.tipo === 'quadra' ? (st.cfg.diasAntecedenciaQuadra || 30) : st.cfg.diasAntecedencia));
@@ -749,7 +748,7 @@ function renderCal() {
     else if (st.tipo === 'quadra' && st.filtro && !d.filtroOk && d.quadra) { b.className = 'fora'; b.disabled = true; b.title = 'Esse horário não está livre nesse dia'; }
     else if (!diaLivre(d) && (d.manut || (st.tipo === 'evento' && d.manutA))) { b.className = 'manut'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Manutenção</span>`; b.title = 'Em manutenção'; }
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
-    else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); if (d.ocup >= 0.5) { b.classList.add('cheio'); b.innerHTML = `${n}<span class="tag cheio">quase cheio</span>`; b.title = `${Math.round(d.ocup * 100)}% dos horários de quadra ocupados`; } b.onclick = () => escolherDia(d.data); }
+    else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : '');  b.onclick = () => escolherDia(d.data); }
     else { const pr = st.tipo === 'evento' && d.promo && (!st.espacoPref || st.espacoPref === d.promo.espaco); b.className = 'livre' + (pr ? ' promo' : '') + (d.data === st.data ? ' sel' : ''); if (pr) b.innerHTML = `${n}<span class="tag promo">PROMO</span>`; b.onclick = () => escolherDia(d.data); }
     b.setAttribute('aria-label', `${n} de ${MESES[st.mes-1]}${b.className === 'ocup' ? ', reservado' : b.disabled ? ', indisponível' : ''}`);
     cal.appendChild(b);
@@ -1062,7 +1061,8 @@ function fundoCal() {
   else if ((st.espaco || st.espacoPref) === 'arena') f = '/img/fundo/arena.jpg';
   else if ((st.espaco || st.espacoPref) === 'quiosque') { f = '/img/fundo/quiosque.jpg'; pos = '75% 50%'; }
   else { f = '/logo.png'; tam = 'min(70%, 420px) auto'; op = .13; logo = true; }
-  card.style.setProperty('--fundo', `url('${f}')`); card.style.setProperty('--fundo-pos', pos);
+  f = null; logo = true; // sem imagem atrás do calendário: atrapalhava a leitura dos dias
+  card.style.setProperty('--fundo', f ? `url('${f}')` : 'none'); card.style.setProperty('--fundo-pos', pos);
   card.style.setProperty('--fundo-tam', tam); card.style.setProperty('--fundo-op', op);
   card.classList.toggle('logo', logo);
 }
