@@ -798,12 +798,12 @@ function partesHtml(r) {
   let ps = null; try { ps = JSON.parse(r.partes || 'null'); } catch {}
   if (!Array.isArray(ps) || !ps.length) return '';
   const gerado = ps.some((x) => x.pixId);
-  return `<ul class="partes-lista">${ps.map((x, i) => `<li><span class="${['pago','isento'].includes(x.status) ? 'ok' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'isento' ? '🎾' : x.status === 'transferida' ? '↪' : '⏳'} ${esc(x.nome)}${x.status === 'isento' ? ' (pago pelo dono, sem PIX)' : ''}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status === 'pendente' ? `${gerado ? `<button data-cp-parte="${r.id}/${i}">Copiar link</button>` : ''}<button data-parte-pago="${r.id}" data-i="${i}" data-nome="${esc(x.nome)}">Marcar pago</button>` : ''}</li>`).join('')}</ul>${gerado && ps.some((x) => x.status !== 'pago') ? `<button class="b" data-grupo="${r.id}" style="margin-top:6px">Copiar mensagem para o grupo</button>` : ''}`;
+  return `<ul class="partes-lista">${ps.map((x, i) => `<li><span class="${['pago','isento'].includes(x.status) ? 'ok' : 'pend'}">${x.status === 'pago' ? '✅' : x.status === 'isento' ? '🎾' : x.status === 'transferida' ? '↪' : '⏳'} ${esc(x.nome)}${x.status === 'isento' ? ' (pago pelo dono, sem PIX)' : ''}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: ${brl(x.valor)}</span>${x.status !== 'transferida' && !x.restante ? `<button data-parte-nome="${r.id}" data-i="${i}" data-nome="${esc(x.nome)}" title="Corrigir nome">✏️</button>` : ''}${x.status === 'pendente' ? `${gerado ? `<button data-cp-parte="${r.id}/${i}">Copiar link</button>` : ''}<button data-parte-pago="${r.id}" data-i="${i}" data-nome="${esc(x.nome)}">Marcar pago</button>` : ''}</li>`).join('')}</ul>${gerado && ps.some((x) => x.status !== 'pago') ? `<button class="b" data-grupo="${r.id}" style="margin-top:6px">Copiar mensagem para o grupo</button>` : ''}`;
 }
 function msgGrupo(r) {
   const ps = JSON.parse(r.partes);
   const onde = `${r.quadras_num ? nomeQ(r.quadras_num) : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
-  return [`🎾 ${onde}`, 'PIX de cada um (toque no seu link para pagar):', ...ps.map((x, i) => (x.restante || x.status === 'transferida') ? null : `• ${x.nome}${x.status === 'pago' ? ' ✅ pago' : ` · link para pagamento: ${location.origin}/parte/${r.id}/${i}`}`).filter(Boolean), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
+  return [`🎾 ${onde}`, 'PIX de cada um (toque no seu link para pagar):', ...ps.map((x, i) => (x.restante || x.status === 'transferida') ? null : `• ${x.nome}: ${brl(x.valor).replace(/(\d)(?=[\d,.])/g, '$1\u2060')}${x.status === 'pago' ? ' ✅ pago' : ` · link para pagamento: ${location.origin}/parte/${r.id}/${i}`}`).filter(Boolean), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
 }
 function itemReserva(r) {
   const tipo = r.tipo === 'fixo' ? `Fixo mensal (site) · ${r.quadras_num ? nomeQ(r.quadras_num) : r.quadras + ' quadra(s)'}` : r.tipo === 'evento' ? `Evento · ${r.espaco === 'arena' ? 'Arena Completa' : 'quiosque'}` : r.tipo === 'bloqueio' ? (r.manut ? `🔧 Manutenção · ${r.espaco === 'tudo' ? 'Arena toda (dia todo)' : r.espaco === 'arena-parcial' ? 'Arena toda' : nomeQ(r.quadras_num)}` : `Bloqueio${r.espaco==='tudo'?' · dia todo':r.quadras_num ? ' · ' + nomeQ(r.quadras_num) : ''}`) : (r.quadras_num ? nomeQ(r.quadras_num) : `${r.quadras} quadra${r.quadras>1?'s':''}`) + (r.tipo === 'quadra' ? ({ volei: ' · 🏐 Vôlei', futevolei: ' · ⚽ Futevôlei' }[r.esporte] || ' · 🎾 Beach') : '');
@@ -843,6 +843,11 @@ function bindAcoes(depois = carregarAgenda) {
   document.querySelectorAll('[data-cp-url]').forEach((b) => b.onclick = () => { const l = `${location.origin}/${b.dataset.cpUrl}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Copiado!'; }, () => prompt('Link:', l)); });
   document.querySelectorAll('[data-cp-parte]').forEach((b) => b.onclick = () => { const l = `${location.origin}/parte/${b.dataset.cpParte}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Copiado!'; }, () => prompt('Link do PIX:', l)); });
   document.querySelectorAll('[data-grupo]').forEach((b) => b.onclick = () => { const r = (window.__lista || []).find((x) => x.id === b.dataset.grupo); if (r) navigator.clipboard.writeText(msgGrupo(r)).then(() => { b.textContent = 'Mensagem copiada!'; }); });
+  document.querySelectorAll('[data-parte-nome]').forEach((b) => b.onclick = async () => {
+    const novo = prompt('Nome de quem é esse PIX (para mais de um: "Ana e Bia"):', b.dataset.nome === 'Galera' ? '' : b.dataset.nome);
+    if (novo === null || !novo.trim() || novo.trim() === b.dataset.nome) return;
+    try { await api(`/admin/api/reservas/${b.dataset.parteNome}`, { method: 'POST', body: JSON.stringify({ acao: 'parte_nome', parte: Number(b.dataset.i), nome: novo.trim() }) }); depois(); } catch (e) { alert(e.message); }
+  });
   document.querySelectorAll('[data-parte-pago]').forEach((b) => b.onclick = async () => {
     if (!confirm(`Marcar o PIX de ${b.dataset.nome} como pago?`)) return;
     try { await api(`/admin/api/reservas/${b.dataset.partePago}`, { method: 'POST', body: JSON.stringify({ acao: 'parte_pago', parte: Number(b.dataset.i) }) }); depois(); } catch (e) { alert(e.message); }
@@ -1163,6 +1168,7 @@ $('#f-nova').onsubmit = async (e) => {
   const q = deQuadra();
   if (q && (nv.ini === null || nv.fim === null)) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'Escolha o horário na tabela das quadras (começo e fim).'; return; }
   const pag = $('#n-pag').value;
+  { const sem = $('#n-div').checked ? nv.pg.filter((x) => !x.a.trim()).length : 0; if (sem && !respPaga() && !confirm(`${sem} linha${sem > 1 ? 's' : ''} de PIX sem nome: ${sem > 1 ? 'vão' : 'vai'} sair como "Galera". Quer gerar assim mesmo? (Toque em Cancelar para escrever o nome.)`)) return; }
   const body = { deBloqueio: nv.conv && t === 'quadra' ? nv.conv.id : undefined, tipo: t, data: $('#n-data').value,
     inicio: q ? hhmm(nv.ini) : ($('#n-ini').value || null), fim: q ? hhmm(nv.fim) : ($('#n-fim').value || null),
     quadras: q ? nv.quadras.length : 0, quadras_num: q ? nv.quadras.join(',') : null,

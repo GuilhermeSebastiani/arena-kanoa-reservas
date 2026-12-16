@@ -734,10 +734,12 @@ async function gerarPixPainel(r, valor) {
 // ---------- PIX dividido por pagador (só pelo painel) ----------
 const quitada = (x) => x && (x.status === 'pago' || x.status === 'isento');
 const lerPartes = (r) => { try { const a = JSON.parse(r.partes || 'null'); return Array.isArray(a) ? a : null; } catch { return null; } };
+// valor com um caractere invisível entre os dígitos: o WhatsApp/iPhone não deixa ele verde clicável
+const semLink = (t) => String(t).replace(/(\d)(?=[\d,.])/g, '$1\u2060');
 function textoGrupo(r, partes) {
   const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
   const linhas = [`🎾 ${onde}`, 'PIX de cada um (toque no seu link para pagar):'];
-  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}${quitada(x) ? ' ✅ pago' : ` · link para pagamento: ${BASE_PUB}/parte/${r.id}/${i}`}`); });
+  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}: ${semLink(reais(x.valor))}${quitada(x) ? ' ✅ pago' : ` · link para pagamento: ${BASE_PUB}/parte/${r.id}/${i}`}`); });
   linhas.push(`👀 Quem já pagou: ${BASE_PUB}/acompanhar/${r.id}`);
   return linhas.join('\n');
 }
@@ -1593,6 +1595,17 @@ async function rotear(req, res) {
           pagamento: 'total', jogadores: b.jogadores, donos: b.donos, partes: b.partes, obs: `Tempo extra da reserva de ${r.inicio}–${r.fim}`, extraDe: r.id }, eu);
         await registrar(r.id, eu, `cobrou tempo extra de ${min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? '30' : ''}` : '30 min'} (${qs.length === 2 ? 'Quadras 1 e 2' : 'Quadra ' + qs[0]}): ${reais(nova.valor)}`);
         return send(res, 201, nova);
+      }
+      if (b.acao === 'parte_nome') {
+        // corrige o nome de um PIX (ex.: saiu "Galera" e era a Jessica); vale para o ranking
+        const ps = lerPartes(r) || []; const i = Number(b.parte); const x = ps[i];
+        if (!x) return erro(res, 400, 'PIX não encontrado.');
+        const nomes = String(b.nome || '').split(/\s*(?:,|\be\b)\s*/).map((n) => n.trim().slice(0, 40)).filter(Boolean);
+        if (!nomes.length) return erro(res, 400, 'Escreva o nome.');
+        const antes = x.nome; x.nome = nomes.length > 2 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes.join(' e '); x.nomes = nomes;
+        await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(ps), r.id]);
+        await registrar(r.id, eu, `trocou o nome do PIX "${antes}" para "${x.nome}"`);
+        return send(res, 200, { ok: true });
       }
       if (b.acao === 'parte_pago') { await aplicarParte(r.id, Number(b.parte), agoraISO(), eu); return send(res, 200, { ok: true }); }
       if (b.acao === 'cancelar') { await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [r.id]); await registrar(r.id, eu, 'cancelou'); }
