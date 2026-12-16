@@ -743,13 +743,17 @@ function rateioDonos(total, pagam, donos, resp) {
   const vp = [], vd = []; ordem.forEach(([t, k], j) => { (t === 'p' ? vp : vd)[k] = vals[j]; });
   return { vp, vd };
 }
+// links curtos (sem o https:// e com só o começo do código da reserva)
+const HOST_PUB = BASE_PUB.replace(/^https?:\/\//, '');
+const linkParte = (id, i) => `${HOST_PUB}/p/${String(id).slice(0, 6)}-${i}`;
+const linkAcomp = (id) => `${HOST_PUB}/a/${String(id).slice(0, 6)}`;
 function textoGrupo(r, partes) {
   const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
   const vs = partes.filter((x) => !x.restante && x.status !== 'transferida');
   const total = L.round2(vs.reduce((t, x) => t + (Number(x.valor) || 0), 0)); const N = vs.reduce((t, x) => t + (Number(x.pessoas) || 1), 0);
-  const linhas = [`🎾 ${onde}`, `💰 Total ${semLink(reais(total))} ÷ ${N} pessoa${N === 1 ? '' : 's'} = ${semLink(reais(L.round2(total / (N || 1))))} para cada um`, '', 'Link para pagamento de cada um:'];
-  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}${(x.pessoas || 1) > 1 ? ` (${x.pessoas} pessoas)` : ''}${quitada(x) ? ' ✅ pago' : `: ${BASE_PUB}/parte/${r.id}/${i}`}`); });
-  linhas.push(`👀 Quem já pagou: ${BASE_PUB}/acompanhar/${r.id}`);
+  const linhas = [`🎾 ${onde}`, `💰 Total ${semLink(reais(total))} ÷ ${N} pessoa${N === 1 ? '' : 's'} = ${semLink(reais(L.round2(total / (N || 1))))} para cada um`, '', 'Toque no seu link para pagar:'];
+  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}: ${semLink(reais(x.valor))}${quitada(x) ? ' ✅ pago' : ` 👉 ${linkParte(r.id, i)}`}`); });
+  linhas.push('', `👀 Quem já pagou: ${linkAcomp(r.id)}`);
   return linhas.join('\n');
 }
 // gera (ou refaz, se venceu) o PIX de cada parte que ainda não foi paga
@@ -1266,6 +1270,14 @@ async function rotear(req, res) {
   // acervo de fotos/vídeos e campanhas (ex.: /midia/fotos/quadra1.jpg, /promo/arenakanoa_fimdeano_01.jpg)
   if ((M === 'GET' || M === 'HEAD') && /^\/(midia|promo|img)(\/[\w-]+){0,2}\/[\w.-]+\.(jpg|png|mp4|json)$/.test(p)) return estatico(res, p.slice(1), req);
   if (M === 'GET' && p === '/saude') return send(res, 200, { ok: true });
+  // link curto da mensagem do grupo: /p/237e62-4 (pagar a parte 4) e /a/237e62 (quem já pagou)
+  { const mc = p.match(/^\/(p|a)\/([0-9a-f]{6})(?:-(\d{1,2}))?$/);
+    if (M === 'GET' && mc) {
+      const linhas = await db.all("SELECT id FROM reservas WHERE id LIKE $1 AND partes IS NOT NULL ORDER BY criado DESC", [`${mc[2]}%`]);
+      const id = linhas[0] && linhas[0].id;
+      const destino = !id ? '/' : mc[1] === 'a' ? `/acompanhar/${id}` : `/parte/${id}/${mc[3] || 0}`;
+      res.writeHead(302, { Location: destino, 'Cache-Control': 'no-store' }); return res.end();
+    } }
   if (M === 'GET' && (/^\/(pagar|saldo|acompanhar)\/[\w-]{36}$/.test(p) || /^\/parte\/[\w-]{36}\/\d{1,2}$/.test(p))) return estatico(res, 'index.html');
 
   // API pública
