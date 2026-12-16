@@ -103,6 +103,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .inst-modal .alerta{background:#FDE7D8;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
 .seg2{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .seg2 button{flex:1;min-width:120px;border:2px solid #E5D8BF;background:#fff;border-radius:12px;padding:10px;font-weight:800;cursor:pointer}
+.seg-tipo button{min-width:0;padding:10px 6px}
 .seg2 button[aria-pressed="true"]{border-color:#F46A18;background:#FDE7D8;color:#9A4A10}
 .ngrade{display:grid;grid-template-columns:44px 1fr 1fr 14px 1fr 1fr;gap:4px;border:1px solid #E5D8BF;border-radius:16px;padding:10px;background:#fff;max-width:640px}
 .ngrade .h{font-size:13px;font-weight:900;color:#5b4f40;display:flex;align-items:center;justify-content:flex-end;padding-right:4px}
@@ -218,7 +219,8 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
       <p class="vazio" style="margin-top:0">Para reservas combinadas por fora (telefone, pessoalmente) ou para bloquear horários. O PIX, quando escolhido, sai pelo Mercado Pago e confirma sozinho.</p>
       <form id="f-nova">
         <div class="grid2">
-          <div><label>Tipo</label><select id="n-tipo"><option value="quadra">Quadra</option><option value="evento">Evento</option><option value="bloqueio">Bloqueio</option></select></div>
+          <div><label>Tipo</label><select id="n-tipo" hidden><option value="quadra">Quadra</option><option value="evento">Evento</option><option value="bloqueio">Bloqueio</option></select>
+            <div class="seg2 seg-tipo"><button type="button" data-tipo="quadra" aria-pressed="true">🎾 Quadra</button><button type="button" data-tipo="evento" aria-pressed="false">🎉 Evento</button><button type="button" data-tipo="bloqueio" aria-pressed="false">🔒 Bloqueio</button></div></div>
           <div><label>Data</label><input type="date" id="n-data" required></div>
         </div>
         <div id="n-alvo-box" hidden><label>O que bloquear</label>
@@ -1022,8 +1024,10 @@ function quemVisivel() {
   $('#n-quem-box').hidden = !mostra; $('#n-obs-box').hidden = mostra; arrumaResp();
 }
 $('#n-pag').onchange = dicaPag;
+document.querySelectorAll('[data-tipo]').forEach((b) => b.onclick = () => { if ($('#n-tipo').value === b.dataset.tipo) return; $('#n-tipo').value = b.dataset.tipo; $('#n-tipo').onchange(); });
 function ajustaForm() {
   const t = $('#n-tipo').value;
+  document.querySelectorAll('[data-tipo]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.tipo === t));
   $('#n-alvo-box').hidden = t !== 'bloqueio';
   $('#n-esp-box').hidden = t !== 'evento';
   $('#n-grade-box').hidden = !deQuadra();
