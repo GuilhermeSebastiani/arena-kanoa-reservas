@@ -583,13 +583,13 @@ async function listaManut() {
 }
 
 // ---------- quem joga no fixo (entra no ranking) ----------
-async function abrirQuemJoga(chave, nome, depois) {
+async function abrirQuemJoga(chave, nome, depois, inicial, avulsa) {
   let c; try { c = await api('/admin/api/config'); } catch { c = {}; }
-  const nomes = [...((c.quemJoga || {})[chave] || [])]; if (!nomes.length) nomes.push('');
+  const nomes = [...((c.quemJoga || {})[chave] || [])]; if (!nomes.length) { if (inicial) nomes.push(inicial); nomes.push(''); }
   let m = $('#qj'); if (!m) { m = document.createElement('div'); m.id = 'qj'; m.className = 'modal-fundo'; document.body.appendChild(m); }
   const render = () => {
-    m.innerHTML = `<div class="modal"><button class="fecha" type="button">✕</button><h3>👥 Quem joga · ${esc(nome)}</h3>
-      <p class="vazio" style="margin:0 0 10px">Os nomes daqui entram no ranking "Quem mais joga" em cada dia que o fixo acontecer.</p>
+    m.innerHTML = `<div class="modal"><button class="fecha" type="button">✕</button><h3>👥 Quem ${avulsa ? 'jogou' : 'joga'} · ${esc(nome)}</h3>
+      <p class="vazio" style="margin:0 0 10px">${avulsa ? 'Os nomes daqui entram no ranking "Quem mais joga" neste jogo (no lugar dos nomes do PIX). Não muda nada no pagamento.' : 'Os nomes daqui entram no ranking "Quem mais joga" em cada dia que o fixo acontecer.'}</p>
       <div style="display:grid;gap:6px">${nomes.map((n, i) => `<div style="display:flex;gap:6px"><input data-i="${i}" value="${esc(n)}" placeholder="Nome" style="flex:1"><button type="button" class="b dan" data-rm="${i}">✕</button></div>`).join('')}</div>
       <button type="button" class="b" id="qj-mais" style="margin-top:8px">+ pessoa</button>
       <button class="btn" type="button" id="qj-ok" style="margin-top:12px">Salvar</button><div class="msg" id="qj-msg"></div></div>`;
@@ -829,6 +829,7 @@ function itemReserva(r) {
   // paga pelo site no PIX: dá para remarcar ou cancelar devolvendo o valor (no fixo mensal, o valor só deste dia)
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
   if (r.tipo === 'fixo' && r.status !== 'cancelada') acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}">👥 Quem joga</button>`);
+  else if (r.tipo === 'quadra' && ['confirmada', 'pendente'].includes(r.status)) acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}" data-qji="${esc(r.partes ? '' : (r.resp || ''))}" data-qjavulsa="1">👥 Quem jogou</button>`);
   if (r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada') acoes.push(`<button class="b pri" data-pre="${r.id}">✅ Confirmar reserva</button>`);
   else if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
   if (['confirmada', 'pendente', 'conflito'].includes(r.status) && r.fim && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b pri" data-extra="${r.id}">⏱️ Tempo extra</button>`);
@@ -883,7 +884,7 @@ function bindAcoes(depois = carregarAgenda) {
   });
   document.querySelectorAll('[data-pre]').forEach((b) => b.onclick = () => confirmarPre((window.__lista || []).find((x) => x.id === b.dataset.pre) || (window.__busca || []).find((x) => x.id === b.dataset.pre)));
   document.querySelectorAll('[data-cobrar]').forEach((b) => b.onclick = () => cobrarBloqueio((window.__lista || []).find((x) => x.id === b.dataset.cobrar) || (window.__busca || []).find((x) => x.id === b.dataset.cobrar)));
-  document.querySelectorAll('[data-qj]').forEach((b) => { if (!b.onclick) b.onclick = () => abrirQuemJoga(b.dataset.qj, b.dataset.qjn, depois); });
+  document.querySelectorAll('[data-qj]').forEach((b) => { if (!b.onclick) b.onclick = () => abrirQuemJoga(b.dataset.qj, b.dataset.qjn, depois, b.dataset.qji, !!b.dataset.qjavulsa); });
   document.querySelectorAll('[data-extra]').forEach((b) => b.onclick = () => abrirExtra((window.__lista || []).find((x) => x.id === b.dataset.extra) || (window.__busca || []).find((x) => x.id === b.dataset.extra), depois));
   document.querySelectorAll('[data-remarcar]').forEach((b) => b.onclick = () => abrirRemarcar((window.__lista || []).find((x) => x.id === b.dataset.remarcar) || (window.__busca || []).find((x) => x.id === b.dataset.remarcar), depois));
   document.querySelectorAll('[data-fixo]').forEach((b) => b.onclick = async () => {

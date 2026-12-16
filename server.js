@@ -1081,7 +1081,7 @@ async function relatorioMes(c, mes, csv, soTotais) {
     const esp = r.tipo === 'fixo' ? 'fixo mensal' : ({ volei: 'vôlei', futevolei: 'futevôlei' }[r.esporte] || 'beach tennis'); porEsporte[esp] = (porEsporte[esp] || 0) + 1;
     if (!jogou(r)) continue;
     aluga(r.resp, h, r.valor);
-    const qjNomes = r.tipo === 'fixo' && (c.quemJoga || {})[r.grupo || r.id];
+    const qjNomes = (c.quemJoga || {})[r.grupo || r.id]; // "quem jogou" marcado no painel (fixo ou reserva avulsa)
     const ps = qjNomes ? [{ nome: qjNomes.join(', '), nomes: qjNomes, pessoas: qjNomes.length, status: 'quemjoga' }] : (lerPartes(r) || (r.tipo === 'fixo' && r.grupo ? partesGrupo[r.grupo] : null));
     if (ps) {
       const linhasP = ps.filter((x) => !x.restante);
