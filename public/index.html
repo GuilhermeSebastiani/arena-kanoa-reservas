@@ -1484,18 +1484,26 @@ function mostrarOk(r) {
   $('#contatos-ok').innerHTML = st.viaLink && r.parte ? '' : contatos(r, true);
   window.scrollTo({ top: 0 });
 }
+// título da tela "Quem já pagou": vai contando quantos PIX faltam
+function tituloAcomp(r) {
+  const vs = r.partes ? r.partes.lista.filter((x) => !x.restante && x.status !== 'transferida') : [];
+  const faltam = vs.filter((x) => x.status === 'pendente').length;
+  const algum = vs.some((x) => x.status === 'pago' && !DONOS.some(([n]) => n === x.nome));
+  const cancel = !['pendente', 'confirmada'].includes(r.status);
+  $('#passo-ok .big').textContent = cancel ? '❌' : (r.partes ? !faltam : r.status === 'confirmada') ? '✅' : '⏳';
+  $('#passo-ok h3').textContent = cancel ? 'Reserva cancelada' : !r.partes ? (r.status === 'confirmada' ? 'Reserva confirmada!' : 'Esperando o PIX') : !faltam ? 'Tudo pago! Bom jogo 🎾' : !algum ? 'Esperando o primeiro PIX' : `Falta${faltam > 1 ? 'm' : ''} ${faltam} PIX`;
+}
 function mostrarAcompanhar(r) {
   clearInterval(poll); clearInterval(tick);
   ['#passo-escolha', '#passo-pix', '#passo-expirou'].forEach((s) => $(s).hidden = true);
   $('#passo-ok').hidden = false; atualizaBarra();
   const tudo = r.partes && !r.partes.lista.some((x) => x.status === 'pendente');
-  $('#passo-ok .big').textContent = r.status === 'confirmada' ? '✅' : r.status === 'pendente' ? '⏳' : '❌';
-  $('#passo-ok h3').textContent = r.status === 'pendente' ? 'Esperando o primeiro PIX' : r.status === 'confirmada' ? (tudo || !r.partes ? 'Reserva confirmada!' : 'Quadra reservada!') : 'Reserva cancelada';
+  tituloAcomp(r);
   $('#resumo-ok').innerHTML = resumoReserva(r);
   renderPartes(r, $('#partes-ok'), true);
   $('#contatos-ok').innerHTML = '';
   window.scrollTo({ top: 0 });
-  if (r.partes && !tudo && ['pendente', 'confirmada'].includes(r.status)) poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); $('#resumo-ok').innerHTML = resumoReserva(n); renderPartes(n, $('#partes-ok'), true); } catch {} }, 10000);
+  if (r.partes && !tudo && ['pendente', 'confirmada'].includes(r.status)) poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); tituloAcomp(n); $('#resumo-ok').innerHTML = resumoReserva(n); renderPartes(n, $('#partes-ok'), true); } catch {} }, 10000);
 }
 function mostrarExpirou() {
   clearInterval(poll); clearInterval(tick); guarda.set(null);
