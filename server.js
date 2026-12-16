@@ -916,6 +916,8 @@ async function criarReservaAdmin(b, eu) {
   // pagamento escolhido no painel: pago (já recebido / direto no MP), sinal (PIX de 20% agora), total (PIX de 100% agora),
   // receber (segura a data; o PIX sai sozinho 24h antes), sem (bloqueio sem cobrança)
   let pagamento = ['pago', 'sinal', 'total', 'receber', 'sem'].includes(b.pagamento) ? b.pagamento : (b.status === 'pendente' ? 'receber' : 'pago');
+  // pré-reserva: um bloqueio sem cobrança, marcado para confirmar depois (vira reserva de verdade pelo botão na Agenda)
+  const pre = tipo === 'bloqueio' && b.pagamento === 'pre'; if (pre) pagamento = 'sem';
   const r = {
     id: uid(), tipo, data: b.data, inicio: b.inicio || null, fim: b.fim || null,
     quadras: Number(b.quadras) || (tipo === 'quadra' ? 1 : 0),
@@ -926,12 +928,13 @@ async function criarReservaAdmin(b, eu) {
   if (deQuadra && (!r.inicio || !r.fim)) throw Object.assign(new Error('Escolha o horário na tabela das quadras.'), { status: 400 });
   // bloqueio que vira reserva com PIX: o bloqueio sai e a reserva nova entra no lugar
   if (b.extraDe) r.deBloqueio = true; // PIX do tempo extra vale 7 dias
-  if (tipo === 'quadra' && b.deBloqueio) {
+  if (['quadra', 'evento'].includes(tipo) && b.deBloqueio) {
     const bl = await db.get('SELECT * FROM reservas WHERE id = $1', [String(b.deBloqueio)]);
     if (bl && bl.tipo === 'bloqueio' && !bl.manut && bl.status === 'confirmada') {
       await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [bl.id]);
-      await registrar(bl.id, eu, 'transformou o bloqueio em reserva com PIX');
-      r.obs = [r.obs, 'era um bloqueio'].filter(Boolean).join(' | '); r.deBloqueio = true;
+      const eraPre = bl.cobranca === 'pre';
+      await registrar(bl.id, eu, eraPre ? 'confirmou a pré-reserva' : 'transformou o bloqueio em reserva com PIX');
+      r.obs = [r.obs, eraPre ? 'era uma pré-reserva' : 'era um bloqueio'].filter(Boolean).join(' | '); if (!eraPre) r.deBloqueio = true;
     }
   }
   if (tipo === 'bloqueio' && r.espaco === 'tudo') pagamento = 'sem';
@@ -967,7 +970,7 @@ async function criarReservaAdmin(b, eu) {
     }
   }
   r.status = ['sinal', 'total', 'receber'].includes(pagamento) ? 'pendente' : 'confirmada';
-  r.cobranca = pagamento;
+  r.cobranca = pre ? 'pre' : pagamento;
   const expira = r.status === 'pendente' ? '9999-12-31T00:00:00.000Z' : null; // pendente do painel segura a data até pagar
   // quadra: escolhida no painel (1, 2 ou 1,2) ou automática (Quadra 1 sempre que der)
   r.quadras_num = null;
@@ -985,7 +988,7 @@ async function criarReservaAdmin(b, eu) {
   await db.run(
     `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por, cobranca)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17,$18)`,
-    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, pagamento === 'pago' ? r.valor : 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu), pagamento],
+    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, pagamento === 'pago' ? r.valor : 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu), r.cobranca],
   );
   if (r.partes) {
     await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(r.partes), r.id]);

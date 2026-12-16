@@ -823,14 +823,15 @@ function itemReserva(r) {
   // paga pelo site no PIX: dá para remarcar ou cancelar devolvendo o valor (no fixo mensal, o valor só deste dia)
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
   if (r.tipo === 'fixo' && r.status !== 'cancelada') acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}">👥 Quem joga</button>`);
-  if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
+  if (r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada') acoes.push(`<button class="b pri" data-pre="${r.id}">✅ Confirmar reserva</button>`);
+  else if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
   if (['confirmada', 'pendente', 'conflito'].includes(r.status) && r.fim && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b pri" data-extra="${r.id}">⏱️ Tempo extra</button>`);
   if (['confirmada', 'pendente'].includes(r.status) && r.inicio && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b" data-remarcar="${r.id}">Remarcar</button>`);
   if (devolve) acoes.push(`<button class="b dan" data-devolver="${r.id}" data-valor="${r.valor}">Cancelar e devolver ${brl(r.valor)}</button>`);
   if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">${r.manut ? 'Tirar manutenção' : devolve ? 'Cancelar sem devolver' : 'Cancelar'}</button>`);
   return `<div class="item ${inativo ? 'riscado' : ''}">
     <div class="hora">${hora}</div>
-    <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
+    <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada' ? 'pré-reserva · falta confirmar' : r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
       <div><b>${esc(r.resp) || '—'}</b> ${r.telefone ? `· <a href="tel:${esc(r.telefone)}">${esc(r.telefone)}</a>` : ''}</div>
       <small>${brl(r.valor)}${pago} · ${r.origem === 'site' ? 'pelo site' : r.por ? `pelo painel · <b class="por">por ${esc(r.por)}</b>` : 'pelo painel'}${r.obs ? ` · ${esc(r.obs)}` : ''}</small>${partesHtml(r)}${historicoHtml(r)}</div>
     <div class="acoes">${acoes.join('')}</div></div>`;
@@ -874,6 +875,7 @@ function bindAcoes(depois = carregarAgenda) {
     try { await api(`/admin/api/reservas/${b.dataset.devolver}`, { method: 'POST', body: JSON.stringify({ acao: 'devolver' }) }); alert('Feito: reserva cancelada e PIX devolvido. O dinheiro volta para quem pagou pelo Mercado Pago.'); } catch (e) { alert(e.message); }
     depois();
   });
+  document.querySelectorAll('[data-pre]').forEach((b) => b.onclick = () => confirmarPre((window.__lista || []).find((x) => x.id === b.dataset.pre) || (window.__busca || []).find((x) => x.id === b.dataset.pre)));
   document.querySelectorAll('[data-cobrar]').forEach((b) => b.onclick = () => cobrarBloqueio((window.__lista || []).find((x) => x.id === b.dataset.cobrar) || (window.__busca || []).find((x) => x.id === b.dataset.cobrar)));
   document.querySelectorAll('[data-qj]').forEach((b) => { if (!b.onclick) b.onclick = () => abrirQuemJoga(b.dataset.qj, b.dataset.qjn, depois); });
   document.querySelectorAll('[data-extra]').forEach((b) => b.onclick = () => abrirExtra((window.__lista || []).find((x) => x.id === b.dataset.extra) || (window.__busca || []).find((x) => x.id === b.dataset.extra), depois));
@@ -933,10 +935,10 @@ const nv = { alvo: 'tudo', esp: 'arena', dia: null, ini: null, fim: null, quadra
 const OPC = {
   evento: [['pago', 'Paga (direto no MP ou já recebida)'], ['sinal', 'Gerar PIX do sinal (20%)'], ['total', 'Gerar PIX de 100%'], ['receber', 'A receber · segura a data (PIX sai 24h antes)']],
   quadra: [['total', 'Gerar PIX agora'], ['pago', 'Paga (direto no MP ou já recebida)'], ['receber', 'A receber · segura o horário (PIX sai 24h antes)']],
-  bloqueioQ: [['sem', 'Sem pagamento (uso nosso)'], ['total', 'Gerar PIX agora']],
-  bloqueioA: [['sem', 'Sem pagamento (uso nosso)']],
+  bloqueioQ: [['sem', 'Sem pagamento (uso nosso)'], ['pre', 'Pré-reserva · vai confirmar depois'], ['total', 'Gerar PIX agora']],
+  bloqueioA: [['sem', 'Sem pagamento (uso nosso)'], ['pre', 'Pré-reserva · vai confirmar depois']],
 };
-const DICA = { sinal: 'O restante vai sozinho por link 24h antes do evento, no WhatsApp de vocês para mandar ao cliente.', total: 'O link do PIX aparece aqui depois de salvar, para mandar ao cliente.', receber: 'Fica reservado. 24h antes o PIX do valor todo é gerado e o link chega no WhatsApp de vocês.', pago: '', sem: '' };
+const DICA = { pre: 'Segura o horário para quem ainda vai confirmar. Depois, na Agenda, toque em "✅ Confirmar reserva" para virar reserva com pagamento, ou em Cancelar para liberar.', sinal: 'O restante vai sozinho por link 24h antes do evento, no WhatsApp de vocês para mandar ao cliente.', total: 'O link do PIX aparece aqui depois de salvar, para mandar ao cliente.', receber: 'Fica reservado. 24h antes o PIX do valor todo é gerado e o link chega no WhatsApp de vocês.', pago: '', sem: '' };
 const brl2 = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const mins = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };
@@ -983,6 +985,21 @@ async function carregaDia() {
     nv.dia.grade.forEach((l) => { const t = mins(l.hora); if (t >= a && t < z) qs.forEach((q) => { l[`q${q}`] = false; delete l[`m${q}`]; }); });
   }
   horasPadrao(); renderGrade(); conta();
+}
+// pré-reserva vira reserva de verdade: abre a Nova reserva já preenchida (evento se era a Arena toda, quadra se eram quadras)
+async function confirmarPre(r) {
+  if (!r) return;
+  if (r.espaco !== 'tudo') { await cobrarBloqueio(r); $('#n-conv').innerHTML = `✅ Confirmando a pré-reserva de <b>${esc(r.resp || '')}</b> · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio}–${r.fim}. Escolha a situação (PIX, já pago…) e salve: a pré-reserva sai e a reserva entra no lugar. <button type="button" class="b" id="n-conv-x">Desistir</button>`; }
+  else {
+    nv.conv = r; document.querySelector('nav button[data-aba=nova]').click();
+    $('#n-tipo').value = 'evento'; nv.esp = 'arena'; document.querySelectorAll('[data-esp]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.esp === 'arena'));
+    opcoes(true); ajustaForm(); $('#n-data').value = r.data; await carregaDia();
+    if (r.inicio) $('#n-ini').value = r.inicio; if (r.fim) $('#n-fim').value = r.fim;
+    $('#n-conv').hidden = false; $('#n-conv').innerHTML = `✅ Confirmando a pré-reserva de <b>${esc(r.resp || '')}</b> · Arena toda · ${r.data.slice(8)}/${r.data.slice(5, 7)}. Se for no Quiosque, toque em Quiosque. Escolha a situação e salve: a pré-reserva sai e o evento entra no lugar. <button type="button" class="b" id="n-conv-x">Desistir</button>`;
+  }
+  if (r.espaco !== 'tudo' && r.resp && r.resp !== meuDono) document.querySelector('[data-eu="nao"]').click();
+  $('#n-resp').value = r.resp || ''; $('#n-tel').value = r.telefone || '';
+  $('#n-conv-x').onclick = () => { nv.conv = null; $('#n-conv').hidden = true; limpaNova(hojeStr()); };
 }
 // bloqueio das quadras vira reserva com PIX (ex.: bloqueei para jogar e só à noite sei quantos vão)
 async function cobrarBloqueio(r) {
@@ -1175,7 +1192,7 @@ $('#f-nova').onsubmit = async (e) => {
   if (q && (nv.ini === null || nv.fim === null)) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'Escolha o horário na tabela das quadras (começo e fim).'; return; }
   const pag = $('#n-pag').value;
   { const sem = $('#n-div').checked ? nv.pg.filter((x) => !x.a.trim()).length : 0; if (sem && !respPaga() && !confirm(`${sem} linha${sem > 1 ? 's' : ''} de PIX sem nome: ${sem > 1 ? 'vão' : 'vai'} sair como "Galera". Quer gerar assim mesmo? (Toque em Cancelar para escrever o nome.)`)) return; }
-  const body = { deBloqueio: nv.conv && t === 'quadra' ? nv.conv.id : undefined, tipo: t, data: $('#n-data').value,
+  const body = { deBloqueio: nv.conv && ['quadra', 'evento'].includes(t) ? nv.conv.id : undefined, tipo: t, data: $('#n-data').value,
     inicio: q ? hhmm(nv.ini) : ($('#n-ini').value || null), fim: q ? hhmm(nv.fim) : ($('#n-fim').value || null),
     quadras: q ? nv.quadras.length : 0, quadras_num: q ? nv.quadras.join(',') : null,
     espaco: t === 'evento' ? nv.esp : t === 'bloqueio' ? (nv.alvo === 'tudo' ? 'tudo' : null) : null,
