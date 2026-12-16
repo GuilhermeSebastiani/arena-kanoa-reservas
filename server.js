@@ -301,8 +301,8 @@ async function criarFixoSite(body, ip) {
       const soma = ps.reduce((t, x) => t + x.pessoas, 0);
       if (ps.length >= 2) {
         if (soma !== N) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${N}. Confira.`), { status: 400 });
-        const por = L.round2(cot.total / N);
-        partes = ps.map((x) => ({ ...x, valor: L.round2(por * x.pessoas), status: 'pendente' }));
+        const vals = L.rateio(cot.total, ps.map((x) => x.pessoas));
+        partes = ps.map((x, k) => ({ ...x, valor: vals[k], status: 'pendente' }));
       }
     }
     const pix = partes ? { id: 'partes', copia: null, qrBase64: null, teste: mp.modoTeste() } : await mp.criarPix({
@@ -457,8 +457,8 @@ async function verificarRenovacoes() {
     }
     if ((c.quemJoga || {})[g.grupo]) { const c2 = await cfg(); await salvarCfg({ ...c2, quemJoga: { ...(c2.quemJoga || {}), [novo]: c2.quemJoga[g.grupo] } }); }
     if (dividida) {
-      const N = ps0.reduce((t, x) => t + x.pessoas, 0); const por = L.round2(cot.total / N);
-      const ps = ps0.map((x, k) => ({ ...x, valor: L.round2(por * x.pessoas), status: 'pendente', ...(k === 0 ? { renov: true } : {}) }));
+      const vals = L.rateio(cot.total, ps0.map((x) => x.pessoas));
+      const ps = ps0.map((x, k) => ({ ...x, valor: vals[k], status: 'pendente', ...(k === 0 ? { renov: true } : {}) }));
       await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(ps), novo]);
       await gerarPixPartesSemTrava(novo);
     }
@@ -607,8 +607,8 @@ async function criarReservaSite(body, ip) {
         if (ps.length < 2 || ps.some((x) => x.nome.length < 2)) throw Object.assign(new Error('Coloque o nome de cada pagador.'), { status: 400 });
         const soma = ps.reduce((t, x) => t + x.pessoas, 0);
         if (soma !== N) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${N} jogando. Confira.`), { status: 400 });
-        const por = L.round2(r.valor / N);
-        r.partes = ps.map((x) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes ? { nomes: x.nomes } : {}), valor: L.round2(por * x.pessoas), status: 'pendente' }));
+        const vals = L.rateio(r.valor, ps.map((x) => x.pessoas));
+        r.partes = ps.map((x, k) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes ? { nomes: x.nomes } : {}), valor: vals[k], status: 'pendente' }));
         r.valor = L.round2(r.partes.reduce((t, x) => t + x.valor, 0)); r.valor_pix = 0;
         r.obs = `Dividido entre ${N} jogadores · ${reais(por)} por pessoa`;
       }
@@ -936,7 +936,7 @@ async function criarReservaAdmin(b, eu) {
     const porPessoa = L.round2(r.valor / N);
     const pagantes = N - donos.length;
     const total = r.valor;
-    r.valor = L.round2(porPessoa * pagantes);
+    r.valor = L.round2(total - L.round2(Math.floor(total * 100 / N) / 100) * donos.length); // donos ficam com a parte sem o centavo
     r.obs = [`${N} jogador${N > 1 ? 'es' : ''} · ${reais(porPessoa)} por pessoa (total ${reais(total)})${donos.length ? ` · donos que jogam (sem PIX): ${donos.join(', ')}` : ''}`, r.obs].filter(Boolean).join(' | ');
     if (r.valor <= 0) pagamento = 'sem';
     // PIX separado por pagador (casal junto num PIX só, os outros cada um o seu)
@@ -946,10 +946,11 @@ async function criarReservaAdmin(b, eu) {
       if (ps.length && soma !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
       // sem pagadores separados: um PIX só para o restante, no nome do responsável
       const pagam = ps.length ? ps : [{ nome: r.resp && !donos.includes(r.resp) ? r.resp : 'Galera', pessoas: pagantes }];
-      r.partes = pagam.map((x) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes && x.nomes.length ? { nomes: x.nomes } : {}), valor: L.round2(porPessoa * x.pessoas), status: 'pendente' }));
+      const vals = L.rateio(total, [...pagam.map((x) => x.pessoas), ...donos.map(() => 1)]);
+      r.partes = pagam.map((x, k) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes && x.nomes.length ? { nomes: x.nomes } : {}), valor: vals[k], status: 'pendente' }));
       // donos que jogam entram na lista já como pagos (para a galera aparece "pago", aqui fica "isento")
       const agora = agoraISO();
-      for (const d of donos) r.partes.push({ nome: d, pessoas: 1, valor: porPessoa, status: 'isento', pagoEm: agora, dono: d });
+      donos.forEach((d, k) => r.partes.push({ nome: d, pessoas: 1, valor: vals[pagam.length + k], status: 'isento', pagoEm: agora, dono: d }));
       r.valor = L.round2(r.partes.filter((x) => x.status !== 'isento').reduce((t, x) => t + x.valor, 0));
     }
   }
@@ -1170,8 +1171,9 @@ async function criarFixoAdmin(b, eu) {
       const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 120), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)), nomes: (Array.isArray(x.nomes) ? x.nomes : []).map((v) => String(v || '').trim().slice(0, 40)).filter(Boolean) })).filter((x) => x.nome);
       if (ps.length && ps.reduce((t, x) => t + x.pessoas, 0) !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${ps.reduce((t, x) => t + x.pessoas, 0)}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
       const pagam = ps.length ? ps : (pagantes > 0 ? [{ nome: donos.includes(resp) ? 'Galera' : resp, pessoas: pagantes, nomes: [] }] : []);
-      partes = pagam.map((x) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes.length ? { nomes: x.nomes } : {}), valor: L.round2(por * x.pessoas), status: 'pendente' }));
-      const agora = agoraISO(); for (const d of donos) partes.push({ nome: d, pessoas: 1, valor: por, status: 'isento', pagoEm: agora, dono: d });
+      const vals = L.rateio(total, [...pagam.map((x) => x.pessoas), ...donos.map(() => 1)]);
+      partes = pagam.map((x, k) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes.length ? { nomes: x.nomes } : {}), valor: vals[k], status: 'pendente' }));
+      const agora = agoraISO(); donos.forEach((d, k) => partes.push({ nome: d, pessoas: 1, valor: vals[pagam.length + k], status: 'isento', pagoEm: agora, dono: d }));
       valorCobrar = L.round2(partes.filter((x) => x.status !== 'isento').reduce((t, x) => t + x.valor, 0));
       obsDiv = ` | ${N} pessoas · ${reais(por)} cada${donos.length ? ` · donos (sem PIX): ${donos.join(', ')}` : ''}`;
       if (partes.length < 2 && !donos.length) partes = null; // um pagador só: PIX normal
@@ -1367,8 +1369,8 @@ async function rotear(req, res) {
           if (r.grupo) await db.run("UPDATE reservas SET mp_payment_id = 'partes' WHERE grupo = $1 AND id <> $2", [r.grupo, r.id]);
           await gerarPixPartesSemTrava(r.id);
         } else {
-          const por = L.round2(total / N);
-          const novas = ps.map((x, k) => ({ ...x, valor: L.round2(por * x.pessoas), status: 'pendente', ...(k === 0 && renov ? { renov: true } : {}) }));
+          const vals = L.rateio(total, ps.map((x) => x.pessoas));
+          const novas = ps.map((x, k) => ({ ...x, valor: vals[k], status: 'pendente', ...(k === 0 && renov ? { renov: true } : {}) }));
           await db.run("UPDATE reservas SET partes = $1, mp_payment_id = 'partes', pix_copia = NULL, pix_qr = NULL, valor_pix = 0 WHERE id = $2", [JSON.stringify(novas), r.id]);
           if (r.grupo) await db.run("UPDATE reservas SET mp_payment_id = 'partes' WHERE grupo = $1 AND id <> $2", [r.grupo, r.id]);
           await gerarPixPartesSemTrava(r.id);

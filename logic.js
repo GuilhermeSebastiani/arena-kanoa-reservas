@@ -350,8 +350,15 @@ function regraEsporte(oc, ini, fim, esporte, quadrasUsadas) {
   return {};
 }
 
+// divide o total por pessoa sem perder centavo: quem sobra (os centavos) vai para as primeiras pessoas da lista
+// grupos = [pessoas do PIX 1, pessoas do PIX 2, ...] (donos por último, para o centavo cair em quem paga)
+function rateio(total, grupos) {
+  const N = grupos.reduce((t, g) => t + g, 0); if (!N) return grupos.map(() => 0);
+  const T = Math.round(total * 100); const base = Math.floor(T / N); let resto = T - base * N;
+  return grupos.map((g) => { const extra = Math.min(resto, g); resto -= extra; return (base * g + extra) / 100; });
+}
 module.exports = {
-  DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
+  rateio, DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
   precoEvento, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
   horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA, promoDoDia, ocupacaoQuadras, regraEsporte, ESPORTES,
 };
