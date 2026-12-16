@@ -738,8 +738,10 @@ const lerPartes = (r) => { try { const a = JSON.parse(r.partes || 'null'); retur
 const semLink = (t) => String(t).replace(/(\d)(?=[\d,.])/g, '$1\u2060');
 function textoGrupo(r, partes) {
   const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
-  const linhas = [`🎾 ${onde}`, 'PIX de cada um (toque no seu link para pagar):'];
-  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}: ${semLink(reais(x.valor))}${quitada(x) ? ' ✅ pago' : ` · link para pagamento: ${BASE_PUB}/parte/${r.id}/${i}`}`); });
+  const vs = partes.filter((x) => !x.restante && x.status !== 'transferida');
+  const total = L.round2(vs.reduce((t, x) => t + (Number(x.valor) || 0), 0)); const N = vs.reduce((t, x) => t + (Number(x.pessoas) || 1), 0);
+  const linhas = [`🎾 ${onde}`, `💰 Total ${semLink(reais(total))} ÷ ${N} pessoa${N === 1 ? '' : 's'} = ${semLink(reais(L.round2(total / (N || 1))))} para cada um`, '', 'Link para pagamento de cada um:'];
+  partes.forEach((x, i) => { if (x.restante || x.status === 'transferida') return; linhas.push(`• ${x.nome}${(x.pessoas || 1) > 1 ? ` (${x.pessoas} pessoas)` : ''}${quitada(x) ? ' ✅ pago' : `: ${BASE_PUB}/parte/${r.id}/${i}`}`); });
   linhas.push(`👀 Quem já pagou: ${BASE_PUB}/acompanhar/${r.id}`);
   return linhas.join('\n');
 }

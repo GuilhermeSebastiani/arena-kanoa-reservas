@@ -1299,7 +1299,9 @@ $('#dv-on').onchange = () => { $('#dv-campos').hidden = !$('#dv-on').checked; dv
 $('#dv-n').oninput = dvConta; $('#nome').addEventListener('input', () => { if (dvAtivo()) dvConta(); });
 function msgGrupoSite(r) {
   const p = r.partes; const onde = `${r.quadrasNum ? nomeQuadras(r.quadrasNum.split(',')) : 'Quadra'} · ${fmtData(r.data)} · ${r.inicio} às ${r.fim}`;
-  return [`🎾 ${onde}`, 'PIX de cada um (toque no seu link para pagar):', ...p.lista.filter((x) => !x.restante).map((x) => `• ${x.nome}: ${brl(x.valor).replace(/(\d)(?=[\d,.])/g, '$1\u2060')}${x.status === 'pago' ? ' ✅ pago' : ` · link para pagamento: ${location.origin}/parte/${r.id}/${x.i}`}`), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
+  const sl = (v) => brl(v).replace(/(\d)(?=[\d,.])/g, '$1\u2060'); const vs = p.lista.filter((x) => !x.restante && x.status !== 'transferida');
+  const total = Math.round(vs.reduce((t, x) => t + (Number(x.valor) || 0), 0) * 100) / 100; const N = vs.reduce((t, x) => t + (Number(x.pessoas) || 1), 0);
+  return [`🎾 ${onde}`, `💰 Total ${sl(total)} ÷ ${N} pessoa${N === 1 ? '' : 's'} = ${sl(Math.round(total / (N || 1) * 100) / 100)} para cada um`, '', 'Link para pagamento de cada um:', ...vs.map((x) => `• ${x.nome}${(x.pessoas || 1) > 1 ? ` (${x.pessoas} pessoas)` : ''}${x.status === 'pago' ? ' ✅ pago' : `: ${location.origin}/parte/${r.id}/${x.i}`}`), `👀 Quem já pagou: ${location.origin}/acompanhar/${r.id}`].join('\n');
 }
 // janela "Mudar quem paga": cada linha é um PIX; a 1ª é de quem reservou; "+ pessoa" junta gente no mesmo PIX
 function mudarQuemPaga(r) {
