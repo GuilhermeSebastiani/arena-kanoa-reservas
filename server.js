@@ -945,6 +945,15 @@ async function criarReservaAdmin(b, eu) {
       r.obs = [r.obs, eraPre ? 'era uma pré-reserva' : 'era um bloqueio'].filter(Boolean).join(' | '); if (!eraPre) r.deBloqueio = true;
     }
   }
+  // fixo do painel (sem cobrança) que vira PIX da galera num dia: o fixo sai desse dia e entra a reserva com PIX no lugar
+  if (tipo === 'quadra' && b.deFixo && b.deFixo.id) {
+    const f = (c.fixos || []).find((x) => x.id === String(b.deFixo.id));
+    if (f) {
+      const chave = `${r.data}|${f.id}`; const set = new Set(c.fixosCancelados || []);
+      if (!set.has(chave)) { set.add(chave); c.fixosCancelados = [...set].sort(); await salvarCfg({ ...c }); }
+      r.obs = [r.obs, `era o fixo ${f.nome}`].filter(Boolean).join(' | '); r.deBloqueio = true;
+    }
+  }
   if (tipo === 'bloqueio' && r.espaco === 'tudo') pagamento = 'sem';
   if (tipo === 'bloqueio' && !['sem', 'total', 'receber', 'pago'].includes(pagamento)) pagamento = 'sem';
   if (tipo !== 'evento' && pagamento === 'sinal') pagamento = 'total';

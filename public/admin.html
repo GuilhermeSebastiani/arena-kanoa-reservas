@@ -874,7 +874,7 @@ function itemFixo(f) {
     <div class="hora">${f.inicio}–${f.fim}</div>
     <div class="info"><span class="tag t-fixo">Fixo</span><b>${esc(f.nome)}</b> · ${f.quadrasNum ? nomeQ(f.quadrasNum) : `${f.quadras} quadra${f.quadras>1?'s':''}`}${f.cedeAoEvento ? '<small>Não acontece: evento da arena neste dia</small>' : ''}${f.cancelado ? '<small>Cancelado neste dia</small>' : ''}</div>
     ${(f.liberadas || []).map((n) => `<small style="color:#14613F;font-weight:800">Quadra ${n} liberada neste dia</small>`).join('')}
-    <div class="acoes">${f.cedeAoEvento ? '' : `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-cancelar="${!f.cancelado}">${f.cancelado ? 'Reativar' : 'Cancelar neste dia'}</button>`}${!f.cedeAoEvento && !f.cancelado && f.quadras >= 2 ? [1, 2].map((n) => { const lib = (f.liberadas || []).includes(n); return `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-quadra="${n}" data-cancelar="${!lib}">${lib ? `Voltar Quadra ${n}` : `Liberar só Quadra ${n}`}</button>`; }).join('') : ''}</div></div>`;
+    <div class="acoes">${f.cedeAoEvento ? '' : `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-cancelar="${!f.cancelado}">${f.cancelado ? 'Reativar' : 'Cancelar neste dia'}</button>`}${!f.cedeAoEvento && !f.cancelado && !f.cancelado ? `<button class="b pri" data-fixopix="${f.fixoId}" data-data="${f.data}" data-ini="${f.inicio}" data-fim="${f.fim}" data-qn="${f.quadrasNum || (f.quadras >= 2 ? '1,2' : '1')}" data-nome="${esc(f.nome)}">💰 Gerar PIX da galera</button>` : ''}${!f.cedeAoEvento && !f.cancelado && f.quadras >= 2 ? [1, 2].map((n) => { const lib = (f.liberadas || []).includes(n); return `<button class="b" data-fixo="${f.fixoId}" data-data="${f.data}" data-quadra="${n}" data-cancelar="${!lib}">${lib ? `Voltar Quadra ${n}` : `Liberar só Quadra ${n}`}</button>`; }).join('') : ''}</div></div>`;
 }
 function bindAcoes(depois = carregarAgenda) {
   document.querySelectorAll('[data-cp-url]').forEach((b) => b.onclick = () => { const l = `${location.origin}/${b.dataset.cpUrl}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Copiado!'; }, () => prompt('Link:', l)); });
@@ -912,6 +912,10 @@ function bindAcoes(depois = carregarAgenda) {
   document.querySelectorAll('[data-qj]').forEach((b) => { if (!b.onclick) b.onclick = () => abrirQuemJoga(b.dataset.qj, b.dataset.qjn, depois, b.dataset.qji, !!b.dataset.qjavulsa, b.dataset.qjavulsa ? ((window.__lista || []).find((x) => x.id === b.dataset.qj) || (window.__busca || []).find((x) => x.id === b.dataset.qj)) : null); });
   document.querySelectorAll('[data-extra]').forEach((b) => b.onclick = () => abrirExtra((window.__lista || []).find((x) => x.id === b.dataset.extra) || (window.__busca || []).find((x) => x.id === b.dataset.extra), depois));
   document.querySelectorAll('[data-remarcar]').forEach((b) => b.onclick = () => abrirRemarcar((window.__lista || []).find((x) => x.id === b.dataset.remarcar) || (window.__busca || []).find((x) => x.id === b.dataset.remarcar), depois));
+  document.querySelectorAll('[data-fixopix]').forEach((b) => b.onclick = async () => {
+    await cobrarBloqueio({ id: null, deFixo: b.dataset.fixopix, data: b.dataset.data, inicio: b.dataset.ini, fim: b.dataset.fim, quadras_num: b.dataset.qn, resp: b.dataset.nome });
+    $('#n-conv').querySelector('b') && ($('#n-conv').firstChild.textContent = '💰 Gerando o PIX do fixo ' + b.dataset.nome + ' de ');
+  });
   document.querySelectorAll('[data-fixo]').forEach((b) => b.onclick = async () => {
     await api('/admin/api/fixo', { method: 'POST', body: JSON.stringify({ data: b.dataset.data, fixoId: b.dataset.fixo, cancelar: b.dataset.cancelar === 'true', quadra: b.dataset.quadra ? Number(b.dataset.quadra) : undefined }) });
     depois();
@@ -1242,7 +1246,7 @@ $('#f-nova').onsubmit = async (e) => {
   if (q && (nv.ini === null || nv.fim === null)) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'Escolha o horário na tabela das quadras (começo e fim).'; return; }
   const pag = $('#n-pag').value;
   { const sem = $('#n-div').checked ? nv.pg.filter((x) => !x.a.trim()).length : 0; if (sem && !respPaga() && !confirm(`${sem} linha${sem > 1 ? 's' : ''} de PIX sem nome: ${sem > 1 ? 'vão' : 'vai'} sair como "Galera". Quer gerar assim mesmo? (Toque em Cancelar para escrever o nome.)`)) return; }
-  const body = { deBloqueio: nv.conv && ['quadra', 'evento'].includes(t) ? nv.conv.id : undefined, tipo: t, data: $('#n-data').value,
+  const body = { deBloqueio: nv.conv && nv.conv.id && ['quadra', 'evento'].includes(t) ? nv.conv.id : undefined, deFixo: nv.conv && nv.conv.deFixo && t === 'quadra' ? { id: nv.conv.deFixo } : undefined, tipo: t, data: $('#n-data').value,
     inicio: q ? hhmm(nv.ini) : ($('#n-ini').value || null), fim: q ? hhmm(nv.fim) : ($('#n-fim').value || null),
     quadras: q ? nv.quadras.length : 0, quadras_num: q ? nv.quadras.join(',') : null,
     espaco: t === 'evento' ? nv.esp : t === 'bloqueio' ? (nv.alvo === 'tudo' ? 'tudo' : null) : null,
