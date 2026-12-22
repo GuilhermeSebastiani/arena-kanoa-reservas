@@ -58,6 +58,7 @@ async function criarPix({ reservaId, valor, descricao, nome, email, expiraEm, no
   };
   if (notificationUrl) body.notification_url = notificationUrl;
   const r = await fetch(`${API}/v1/payments`, {
+    signal: AbortSignal.timeout(20000),
     method: 'POST',
     headers: {
       Authorization: `Bearer ${TOKEN()}`,

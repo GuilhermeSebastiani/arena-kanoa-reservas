@@ -763,10 +763,11 @@ async function gerarPixPartesSemTrava(id, soVencidos = false) {
     const r = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
     const partes = lerPartes(r) || [];
     const agora = agoraISO();
-    for (let i = 0; i < partes.length; i++) {
+    // gera os PIX de 4 em 4 ao mesmo tempo (um por um demorava demais com muitos pagadores)
+    const fazer = async (i) => {
       const x = partes[i];
-      if (quitada(x) || x.status === 'transferida') continue;
-      if (x.pixId && (soVencidos ? x.expira > agora : true) && !(x.expira <= agora)) continue;
+      if (quitada(x) || x.status === 'transferida') return;
+      if (x.pixId && (soVencidos ? x.expira > agora : true) && !(x.expira <= agora)) return;
       const v = (Number(x.v) || 0) + 1;
       // pelo site: o PIX de cada um vale até o horário do jogo (no máx. 24h); pelo painel: 7 dias
       const renov = partes[0] && partes[0].renov && r.status === 'pendente' && r.expira_em;
@@ -776,7 +777,8 @@ async function gerarPixPartesSemTrava(id, soVencidos = false) {
           email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: ate, notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
         Object.assign(x, { v, pixId: pix.id, copia: pix.copia || null, qr: pix.qrBase64 || null, expira: ate.toISOString() });
       } catch (e) { console.error('[parte pix]', e.message); }
-    }
+    };
+    for (let k = 0; k < partes.length; k += 4) await Promise.all(partes.slice(k, k + 4).map((_, j) => fazer(k + j)));
     await db.run('UPDATE reservas SET partes = $1, mp_payment_id = COALESCE(mp_payment_id, $2) WHERE id = $3', [JSON.stringify(partes), 'partes', id]);
     return partes;
   }

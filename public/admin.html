@@ -1265,14 +1265,19 @@ $('#f-nova').onsubmit = async (e) => {
     } catch (er) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = er.message; }
     return;
   }
+  const btSalvar = $('#f-nova').querySelector('button.btn, button[type=submit]');
+  if (btSalvar && btSalvar.dataset.ocupado) return;
+  if (btSalvar) { btSalvar.dataset.ocupado = '1'; btSalvar.dataset.txt = btSalvar.textContent; btSalvar.textContent = 'Salvando…'; }
+  $('#n-msg').className = 'msg'; $('#n-msg').textContent = body.partes && body.partes.length ? `Gerando ${body.partes.length} PIX… pode levar alguns segundos.` : 'Salvando…';
+  const solta = () => { if (btSalvar) { delete btSalvar.dataset.ocupado; btSalvar.textContent = btSalvar.dataset.txt || 'Salvar reserva'; } };
   try {
-    const r = await api('/admin/api/reservas', { method: 'POST', body: JSON.stringify(body) });
+    const r = await api('/admin/api/reservas', { method: 'POST', body: JSON.stringify(body) }).finally(solta);
     $('#n-msg').className = 'msg ok';
     $('#n-msg').textContent = pag === 'receber' ? 'Reserva salva. O PIX sai sozinho 24h antes e o link chega no WhatsApp de vocês.' : 'Reserva salva.';
     if (r.links) linksPartes(r); else if (r.link) linkPix(r);
     if (!r.links && r.partes && pag === 'receber') $('#n-msg').textContent = 'Reserva salva. 24h antes os PIX de cada pagador são gerados e a mensagem pronta para o grupo chega no WhatsApp de vocês.';
     limpaNova(body.data);
-  } catch (er) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = er.message; }
+  } catch (er) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = /load failed|failed to fetch|network/i.test(er.message) ? 'A conexão caiu antes da resposta. Antes de tentar de novo, veja na Agenda se a reserva já foi criada.' : er.message; }
 };
 function linksPartes(r) {
   $('#n-link').innerHTML = `<b>PIX gerado${r.links.filter((x) => !x.dono).length > 1 ? 's' : ''}.</b><ul class="partes-lista">${r.links.map((x) => x.dono ? `<li class="ok">✅ ${esc(x.nome)}: ${brl2(x.valor)} · pago (dono, sem PIX)</li>` : `<li>${esc(x.nome)}${x.pessoas > 1 ? ` (${x.pessoas})` : ''}: <b>${brl2(x.valor)}</b> <button type="button" data-cp="${x.link}">Copiar link</button></li>`).join('')}</ul><div class="bts"><button type="button" id="n-copiar-grupo">Copiar mensagem para o grupo</button>${r.acompanhar ? `<button type="button" data-cp="${r.acompanhar}">Copiar link de quem já pagou</button>` : ''}</div>`;
