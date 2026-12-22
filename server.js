@@ -943,6 +943,11 @@ async function criarReservaAdmin(b, eu) {
       const eraPre = bl.cobranca === 'pre';
       await registrar(bl.id, eu, eraPre ? 'confirmou a pré-reserva' : 'transformou o bloqueio em reserva com PIX');
       r.obs = [r.obs, eraPre ? 'era uma pré-reserva' : 'era um bloqueio'].filter(Boolean).join(' | '); if (!eraPre) r.deBloqueio = true;
+    } else if (bl && bl.tipo === 'quadra' && tipo === 'quadra' && bl.status === 'pendente' && !(lerPartes(bl) || []).some((x) => x.status === 'pago')) {
+      // reserva de quadra com PIX ainda não pago que vira "PIX da galera" (dividido) depois do jogo
+      await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [bl.id]);
+      await registrar(bl.id, eu, 'trocou o PIX único pelo PIX da galera (nova reserva no lugar)');
+      r.obs = [r.obs, 'era uma reserva com PIX único'].filter(Boolean).join(' | '); r.deBloqueio = true;
     }
   }
   // fixo do painel (sem cobrança) que vira PIX da galera num dia: o fixo sai desse dia e entra a reserva com PIX no lugar

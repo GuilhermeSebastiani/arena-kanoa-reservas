@@ -855,6 +855,7 @@ function itemReserva(r) {
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
   if (r.tipo === 'fixo' && r.status !== 'cancelada') acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}">👥 Quem joga</button>`);
   else if (r.tipo === 'quadra' && ['confirmada', 'pendente'].includes(r.status)) acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}" data-qji="${esc(r.partes ? '' : (r.resp || ''))}" data-qjavulsa="1">👥 Quem jogou</button>`);
+  if (r.tipo === 'quadra' && r.status === 'pendente' && r.inicio && !(() => { try { return JSON.parse(r.partes || '[]') || []; } catch { return []; } })().some((x) => x.status === 'pago')) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
   if (r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada') acoes.push(`<button class="b pri" data-pre="${r.id}">✅ Confirmar reserva</button>`);
   else if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
   if (['confirmada', 'pendente', 'conflito'].includes(r.status) && r.fim && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b pri" data-extra="${r.id}">⏱️ Tempo extra</button>`);
@@ -1067,7 +1068,7 @@ async function cobrarBloqueio(r) {
   nv.ini = mins(r.inicio); nv.fim = mins(r.fim); nv.quadras = String(r.quadras_num || '1,2').split(',').map(Number); renderGrade(); conta();
   $('#n-conv').hidden = false;
   const durs = [60, 90, 120, 150, 180, 210, 240].filter((d) => mins(r.inicio) + d <= 24 * 60);
-  $('#n-conv').innerHTML = `💰 Gerando o PIX do seu bloqueio de <b>${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio}–${r.fim} · ${nomeQ(r.quadras_num || '1,2')}</b>. Diga quantos vão jogar e salve: o bloqueio vira reserva com PIX. <button type="button" class="b" id="n-conv-x">Desistir</button>
+  $('#n-conv').innerHTML = `💰 Gerando o PIX da galera ${r.tipo === 'quadra' ? 'da reserva' : 'do seu bloqueio'} de <b>${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio}–${r.fim} · ${nomeQ(r.quadras_num || '1,2')}</b>. Diga quantos jogaram e salve: ${r.tipo === 'quadra' ? 'o PIX único sai e entram os PIX de cada um' : 'o bloqueio vira reserva com PIX'}. <button type="button" class="b" id="n-conv-x">Desistir</button>
     <div style="margin-top:8px"><b>Quanto tempo jogaram?</b> <span class="mn-chips" style="display:inline-flex;margin-left:6px">${durs.map((d) => `<button type="button" data-dur="${d}" aria-pressed="${mins(r.fim) - mins(r.inicio) === d}">${Math.floor(d / 60)}h${d % 60 ? '30' : ''}</button>`).join('')}</span></div>`;
   $('#n-conv').querySelectorAll('[data-dur]').forEach((b) => b.onclick = () => { nv.fim = nv.ini + Number(b.dataset.dur); $('#n-conv').querySelectorAll('[data-dur]').forEach((x) => x.setAttribute('aria-pressed', x === b)); renderGrade(); conta(); });
   $('#n-conv-x').onclick = () => { nv.conv = null; $('#n-conv').hidden = true; limpaNova(hojeStr()); };
