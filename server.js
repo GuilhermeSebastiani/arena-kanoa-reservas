@@ -893,7 +893,7 @@ async function lembrarPartes() {
     // ninguém pagou e o horário já passou: a reserva não chegou a valer, então não cobra mais e marca como expirada
     // (exceto bloqueio que virou PIX depois do jogo: aí jogaram de verdade e o PIX vale 7 dias)
     const alguemPagou = partes.some((x) => x.status === 'pago');
-    if (r.status === 'pendente' && !alguemPagou && !/era um bloqueio/.test(r.obs || '')) {
+    if (r.status === 'pendente' && !alguemPagou && !/era um bloqueio|era uma reserva com PIX único|era o fixo|lançada depois do jogo|tempo extra/i.test(r.obs || '')) {
       await db.run("UPDATE reservas SET status = 'expirada' WHERE id = $1 OR grupo = $1", [r.id]);
       await registrar(r.id, { nome: 'sistema' }, 'expirou: ninguém pagou o PIX e o horário já passou');
       continue;
@@ -943,6 +943,10 @@ async function criarReservaAdmin(b, eu) {
   if (deQuadra && (!r.inicio || !r.fim)) throw Object.assign(new Error('Escolha o horário na tabela das quadras.'), { status: 400 });
   // bloqueio que vira reserva com PIX: o bloqueio sai e a reserva nova entra no lugar
   if (b.extraDe) r.deBloqueio = true; // PIX do tempo extra vale 7 dias
+  // reserva lançada depois do jogo (dia ou horário que já passou): o PIX vale 7 dias e ela não expira sozinha
+  if (['quadra', 'evento'].includes(tipo) && r.data && Date.parse(`${r.data}T${r.inicio || '23:59'}:00-04:00`) < Date.now()) {
+    r.deBloqueio = true; if (!b.deBloqueio && !b.deFixo) r.obs = [r.obs, 'lançada depois do jogo'].filter(Boolean).join(' | ');
+  }
   if (['quadra', 'evento'].includes(tipo) && b.deBloqueio) {
     const bl = await db.get('SELECT * FROM reservas WHERE id = $1', [String(b.deBloqueio)]);
     if (bl && bl.tipo === 'bloqueio' && !bl.manut && bl.status === 'confirmada') {
