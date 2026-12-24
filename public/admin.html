@@ -982,6 +982,7 @@ function renderCalDia() {
 // ---------- nova reserva ----------
 $('#n-data').value = hojeStr();
 const DONOS = ['Guilherme', 'Jussara', 'Juliana', 'Tiago'];
+let nDataCarregada = null;
 const nv = { alvo: 'tudo', esp: 'arena', dia: null, ini: null, fim: null, quadras: [], donos: [] };
 const OPC = {
   evento: [['pago', 'Paga (direto no MP ou já recebida)'], ['sinal', 'Gerar PIX do sinal (20%)'], ['total', 'Gerar PIX de 100%'], ['receber', 'A receber · segura a data (PIX sai 24h antes)']],
@@ -1028,7 +1029,9 @@ document.querySelectorAll('[data-alvo]').forEach((b) => b.onclick = () => { nv.a
 document.querySelectorAll('[data-esp]').forEach((b) => b.onclick = () => { nv.esp = b.dataset.esp; document.querySelectorAll('[data-esp]').forEach((x) => x.setAttribute('aria-pressed', x === b)); horasPadrao(); conta(); });
 const deQuadra = () => { const t = $('#n-tipo').value; return t === 'quadra' || (t === 'bloqueio' && nv.alvo === 'quadras'); };
 async function carregaDia() {
-  try { nv.dia = await api(`/admin/api/dia?data=${$('#n-data').value}`); } catch { nv.dia = null; }
+  const pedida = $('#n-data').value; nDataCarregada = pedida;
+  try { nv.dia = await api(`/admin/api/dia?data=${pedida}`); } catch { nv.dia = null; }
+  if (nv.dia && $('#n-data').value !== pedida) return; // mudou o dia enquanto carregava: vale a próxima carga
   // não carregou (ex.: servidor reiniciando): tenta de novo e deixa um botão para recarregar
   if (!nv.dia) { $('#n-grade').innerHTML = '<button type="button" class="mais" id="n-grade-rec" style="grid-column:1/-1">Não carregou os horários. Toque para tentar de novo</button>'; $('#n-grade-rec').onclick = carregaDia; clearTimeout(carregaDia._t); if (!$('#app').hidden) carregaDia._t = setTimeout(() => { if (!nv.dia) carregaDia(); }, 3000); return; }
   if (nv.conv && nv.conv.data === $('#n-data').value) {
@@ -1244,7 +1247,9 @@ function pagadores() {
 $('#n-div').onchange = () => { pgSig = ''; conta(); };
 $('#n-jog').oninput = conta; $('#n-resp').addEventListener('input', () => { pgSig = ''; conta(); }); $('#n-valor').oninput = conta;
 $('#n-tipo').onchange = () => { nv.ini = null; nv.fim = null; nv.quadras = []; opcoes(true); ajustaForm(); };
-$('#n-data').onchange = () => { if (nv.conv) { nv.conv = null; $('#n-conv').hidden = true; } nv.ini = null; nv.fim = null; nv.quadras = []; carregaDia(); };
+// no iPhone a roleta de data nem sempre dispara "change": escuta também "input" e "blur", e só recarrega se o dia mudou
+const trocaDataNova = () => { const v = $('#n-data').value; if (!v || v === nDataCarregada) return; nDataCarregada = v; if (nv.conv && nv.conv.data !== v) { nv.conv = null; $('#n-conv').hidden = true; } nv.ini = null; nv.fim = null; nv.quadras = []; carregaDia(); };
+$('#n-data').onchange = trocaDataNova; $('#n-data').oninput = trocaDataNova; $('#n-data').onblur = trocaDataNova;
 ajustaForm(); carregaDia();
 function linkPix(r) {
   const tel = String(r.telefone || '').replace(/\D/g, ''); const n = tel.length === 10 || tel.length === 11 ? '55' + tel : tel;
@@ -1255,6 +1260,7 @@ function linkPix(r) {
 }
 $('#f-nova').onsubmit = async (e) => {
   e.preventDefault();
+  if (nv.dia && nv.dia.data && nv.dia.data !== $('#n-data').value) { await carregaDia(); $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'A tabela era de outro dia. Já atualizei para o dia escolhido: confira o horário e salve de novo.'; return; }
   $('#n-link').hidden = true;
   const t = $('#n-tipo').value;
   const q = deQuadra();
