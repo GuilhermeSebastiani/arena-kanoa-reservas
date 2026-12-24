@@ -103,6 +103,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .inst-modal .alerta{background:#FDE7D8;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}
 .seg2{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .seg2 button{flex:1;min-width:120px;border:2px solid #E5D8BF;background:#fff;border-radius:12px;padding:10px;font-weight:800;cursor:pointer}
+@keyframes pisca{0%,100%{box-shadow:0 0 0 0 rgba(238,108,40,0)}50%{box-shadow:0 0 0 4px rgba(238,108,40,.55)}}.item.destaque{animation:pisca 1s ease-in-out 5;border-radius:12px;background:#FFF4EC}
 .fer-lista{display:flex;flex-direction:column;gap:6px;margin:4px 0 10px}.fer-ano-g{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.fer-ano-g b{width:100%;font-size:13px;color:#7A6852}
 .fer-chip{display:inline-flex;align-items:center;gap:4px;background:#F4EBDD;border-radius:9px;padding:4px 4px 4px 9px;font-weight:800;font-size:13px}.fer-chip button{border:0;background:none;cursor:pointer;color:#B3261E;font-weight:900;padding:0 5px}.fer-chip.passou{opacity:.5}
 .fer-add{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.fer-add input{width:58px!important;margin:0!important;text-align:center}.fer-add input.fer-ano{width:80px!important}
@@ -478,7 +479,7 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
 let souDono = false;
 async function abrir() {
   $('#tela-login').hidden = true;
-  try { const eu = await api('/admin/api/eu'); souDono = !!eu.dono; document.querySelectorAll('.so-dono').forEach((x) => x.hidden = !souDono); $('#eu-nome').textContent = eu.nome; preparaEu(eu.nome); $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); carregaDia(); $('#app').hidden = false; } catch (e) { if (e.message !== 'login') alert(e.message); }
+  try { const eu = await api('/admin/api/eu'); souDono = !!eu.dono; document.querySelectorAll('.so-dono').forEach((x) => x.hidden = !souDono); $('#eu-nome').textContent = eu.nome; preparaEu(eu.nome); $('#aviso-manual').hidden = eu.modo !== 'manual'; await carregarAgenda(); carregaDia(); $('#app').hidden = false; abrirLinkDireto(); } catch (e) { if (e.message !== 'login') alert(e.message); }
 }
 
 
@@ -862,7 +863,7 @@ function itemReserva(r) {
   if (['confirmada', 'pendente'].includes(r.status) && r.inicio && ['quadra', 'fixo'].includes(r.tipo)) acoes.push(`<button class="b" data-remarcar="${r.id}">Remarcar</button>`);
   if (devolve) acoes.push(`<button class="b dan" data-devolver="${r.id}" data-valor="${r.valor}">Cancelar e devolver ${brl(r.valor)}</button>`);
   if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">${r.manut ? 'Tirar manutenção' : devolve ? 'Cancelar sem devolver' : 'Cancelar'}</button>`);
-  return `<div class="item ${inativo ? 'riscado' : ''}">
+  return `<div class="item ${inativo ? 'riscado' : ''}" id="res-${r.id}">
     <div class="hora">${hora}</div>
     <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada' ? 'pré-reserva · falta confirmar' : r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
       <div><b>${esc(r.resp) || '—'}</b> ${r.telefone ? `· <a href="tel:${esc(r.telefone)}">${esc(r.telefone)}</a>` : ''}</div>
@@ -929,6 +930,19 @@ let cAno, cMes;
 $('#c-ant').onclick = () => { cMes--; if (cMes < 1) { cMes = 12; cAno--; } carregarCal(); };
 $('#c-prox').onclick = () => { cMes++; if (cMes > 12) { cMes = 1; cAno++; } carregarCal(); };
 let calDados = null, calSel = null;
+// link direto dos avisos do WhatsApp: /admin?dia=AAAA-MM-DD&r=<id> abre o Calendário nesse dia e destaca a reserva
+async function abrirLinkDireto() {
+  const q = new URLSearchParams(location.search); const dia = q.get('dia'); const rid = q.get('r');
+  if (!dia || !/^\d{4}-\d{2}-\d{2}$/.test(dia)) return;
+  history.replaceState(null, '', location.pathname);
+  cAno = Number(dia.slice(0, 4)); cMes = Number(dia.slice(5, 7)); calSel = dia;
+  document.querySelector('nav button[data-aba=cal]').click();
+  for (let t = 0; t < 30; t++) {
+    await new Promise((ok) => setTimeout(ok, 200));
+    const el = rid ? document.querySelector(`#cal-dia [id="res-${rid}"]`) : document.getElementById("cal-dia");
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (rid) { el.classList.add('destaque'); setTimeout(() => el.classList.remove('destaque'), 6000); } break; }
+  }
+}
 async function carregarCal() {
   const de = `${cAno}-${String(cMes).padStart(2,'0')}-01`;
   const n = new Date(cAno, cMes, 0).getDate();

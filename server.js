@@ -903,7 +903,7 @@ async function lembrarPartes() {
     novas.forEach((x) => { if (!quitada(x)) x.lembrado = a.data; });
     if (!novas.some((x) => x.lembrado === a.data)) novas[0].lembrado = a.data;
     await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(novas), r.id]);
-    avisos.enviar(`⏰ *PIX da quadra ainda não pago*\n${textoGrupo(r, novas)}`).catch(() => {});
+    avisos.enviar(`⏰ *PIX da quadra ainda não pago*\n${textoGrupo(r, novas)}\n\n🛠️ Abrir no painel: ${avisos.linkPainel(r)}`).catch(() => {});
   }
 }
 async function verificarCobrancas() {

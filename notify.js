@@ -19,6 +19,9 @@ function linkCliente(tel) {
   if (n.length === 10 || n.length === 11) n = '55' + n;
   return n ? `https://wa.me/${n}` : '';
 }
+// link direto para a reserva no painel (abre o Calendário no dia, com ela destacada)
+const HOST_PAINEL = (process.env.BASE_URL || 'https://reservas.arenakanoa.com.br').replace(/\/$/, '').replace(/^https?:\/\//, '');
+const linkPainel = (r) => (r && r.id && r.data ? `${HOST_PAINEL}/admin?dia=${r.data}&r=${r.id}` : '');
 function texto(r, motivo) {
   const quadra = r.tipo === 'quadra';
   const cab = motivo === 'conflito' ? '⚠️ *PIX pago fora do prazo e o horário já estava ocupado!* Devolver ou remarcar.'
@@ -40,6 +43,7 @@ function texto(r, motivo) {
   if (r.obs) linhas.push(`📝 ${String(r.obs).slice(0, 300)}`);
   const wa = linkCliente(r.telefone);
   if (wa) linhas.push(`👉 Chamar no WhatsApp: ${wa}`);
+  if (motivo === 'conflito' && linkPainel(r)) linhas.push(`🛠️ Abrir no painel: ${linkPainel(r)}`);
   return linhas.join('\n');
 }
 // avisos do que foi feito no painel (bloqueio, reserva nova, marcar pago), com quem fez
@@ -50,11 +54,13 @@ function textoPainel(r, motivo, quem) {
     const l = [`${r.cobranca === 'pre' ? '⏳ *Pré-reserva feita pelo painel*' : '🔒 *Bloqueio feito pelo painel*'}${por}`, `${onde} · ${dataBR(r.data)}${r.inicio ? ` · ${r.inicio} às ${r.fim}` : ''}`];
     if (r.resp) l.push(`${r.resp}${r.telefone ? ' · ' + r.telefone : ''}`);
     if (r.obs) l.push(`📝 ${String(r.obs).slice(0, 200)}`);
+    if (linkPainel(r)) l.push(`🛠️ Abrir no painel: ${linkPainel(r)}`);
     return l.join('\n');
   }
   const base = texto(r, motivo === 'pago' || motivo === 'marcou' ? 'pago' : 'aguardando').split('\n');
   base[0] = motivo === 'marcou' ? `✅ *Marcado como pago pelo painel*${por}` : `${base[0].replace(/\*$/, '').replace(/\*([^*]*)\*/, '*$1*')} · pelo painel${por}`;
   if (motivo !== 'pago' && motivo !== 'marcou' && r.cobranca === 'receber') base.push('💳 PIX sai sozinho 24h antes');
+  if (linkPainel(r)) base.push(`🛠️ Abrir no painel: ${linkPainel(r)}`);
   if (r.partes) { let n = 0; try { n = (typeof r.partes === 'string' ? JSON.parse(r.partes) : r.partes).filter((x) => x.status !== 'isento').length; } catch {} if (n > 1) base.push(`💸 PIX dividido em ${n}`); }
   return base.join('\n');
 }
@@ -96,7 +102,7 @@ function avisarFixo(m, rows, motivo) { enviar(textoFixo(m, rows, motivo)).catch(
 function textoAfetados(ev, rows, painel) {
   const linhas = [rows.length ? `⚠️ *Evento marcado em dia com quadra reservada!*` : `📅 *Evento marcado em dia de fixo*`, `Arena Completa · ${dataBR(ev.data)} · ${ev.resp || ''}`];
   if (rows.length) linhas.push('', 'Essas quadras precisam ser *devolvidas ou remarcadas* (na Agenda: Remarcar ou Cancelar e devolver):');
-  for (const r of rows) linhas.push(`• ${r.resp} (${r.tipo === 'fixo' ? 'fixo' : 'avulsa'}${r.status === 'pendente' ? ', ainda não pago' : ''}) · ${r.inicio} às ${r.fim} · ${qNome(r.quadras_num) || r.quadras + ' quadra(s)'} · ${brl(r.valor)} · ${linkCliente(r.telefone)}`);
+  for (const r of rows) linhas.push(`• ${r.resp} (${r.tipo === 'fixo' ? 'fixo' : 'avulsa'}${r.status === 'pendente' ? ', ainda não pago' : ''}) · ${r.inicio} às ${r.fim} · ${qNome(r.quadras_num) || r.quadras + ' quadra(s)'} · ${brl(r.valor)} · ${linkCliente(r.telefone)}${linkPainel(r) ? `\n   🛠️ Abrir no painel: ${linkPainel(r)}` : ''}`);
   if (painel.length) linhas.push('', '✅ *Fixo sem cobrança já cancelado neste dia* (não tem nada para devolver, só avisar o grupo):');
   for (const f of painel) linhas.push(`• ${f.nome} · ${f.inicio} às ${f.fim} · ${f.quadras >= 2 ? 'Quadras 1 e 2' : 'Quadra ' + (f.quadra || 1)}`);
   return linhas.join('\n');
@@ -153,4 +159,4 @@ function textoEstorno(r, tipo, valor) {
   const wa = linkCliente(r.telefone); if (wa) linhas.push(`👉 Chamar no WhatsApp: ${wa}`);
   return linhas.join('\n');
 }
-module.exports = { textoPainel, textoCobranca, textoEstorno, textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
+module.exports = { linkPainel, textoPainel, textoCobranca, textoEstorno, textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
