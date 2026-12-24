@@ -351,6 +351,11 @@ async function avisarFixosDoEvento(ev) {
   const rs = (await reservasEntre(ev.data, ev.data)).filter((x) => ['fixo', 'quadra'].includes(x.tipo) && L.ativa(x, agora));
   const w = L.diaSemana(ev.data);
   const doPainel = (c.fixos || []).filter((f) => f.dias.includes(w) && !(c.fixosCancelados || []).includes(`${ev.data}|${f.id}`));
+  // fixo do painel (sem cobrança) não tem o que devolver: já sai da agenda nesse dia e o aviso diz só para avisar o grupo
+  if (doPainel.length) {
+    const set = new Set(c.fixosCancelados || []); doPainel.forEach((f) => set.add(`${ev.data}|${f.id}`));
+    await salvarCfg({ ...c, fixosCancelados: [...set].sort() });
+  }
   if (rs.length || doPainel.length) avisos.avisarFixosAfetados(ev, rs, doPainel);
 }
 
