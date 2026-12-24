@@ -1629,6 +1629,7 @@ async function rotear(req, res) {
     if (M === 'POST' && p === '/admin/api/reservas') {
       const nova = await criarReservaAdmin(await lerJSON(req), eu);
       if (nova && nova.tipo === 'evento' && nova.status === 'confirmada') avisarFixosDoEvento(nova).catch(() => {});
+      if (nova && !nova.manut) avisos.enviar(avisos.textoPainel(nova, nova.status === 'confirmada' && nova.tipo !== 'bloqueio' && nova.cobranca !== 'sem' ? 'pago' : 'aguardando', quemE(eu))).catch(() => {});
       return send(res, 201, nova);
     }
     m = /^\/admin\/api\/reservas\/([\w-]{36})$/.exec(p);
@@ -1712,6 +1713,7 @@ async function rotear(req, res) {
         if (r.grupo) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = COALESCE(pago_em, $1) WHERE grupo = $2", [agoraISO(), r.grupo]);
         if (r.status !== 'confirmada') avisarFixosDoEvento({ ...r, status: 'confirmada' }).catch(() => {});
         await registrar(r.id, eu, 'marcou como pago');
+        if (r.status !== 'confirmada' && r.tipo !== 'bloqueio') avisos.enviar(avisos.textoPainel({ ...r, status: 'confirmada' }, 'marcou', quemE(eu))).catch(() => {});
       }
       else if (b.acao === 'simular_pago' && mp.modoTeste()) await aplicarPagamento(r, { status: 'approved', pagoEm: agoraISO() });
       else if (b.acao === 'obs') { await db.run('UPDATE reservas SET obs = $1 WHERE id = $2', [String(b.obs || '').slice(0, 400), r.id]); await registrar(r.id, eu, 'editou a observação'); }

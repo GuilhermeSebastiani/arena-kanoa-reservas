@@ -42,6 +42,22 @@ function texto(r, motivo) {
   if (wa) linhas.push(`👉 Chamar no WhatsApp: ${wa}`);
   return linhas.join('\n');
 }
+// avisos do que foi feito no painel (bloqueio, reserva nova, marcar pago), com quem fez
+function textoPainel(r, motivo, quem) {
+  const por = quem ? ` (por ${quem})` : '';
+  if (r.tipo === 'bloqueio') {
+    const onde = r.espaco === 'tudo' ? 'Arena Completa' : (r.quadras_num ? `Quadra ${String(r.quadras_num).replace(',', ' e ')}` : 'Quadras');
+    const l = [`${r.cobranca === 'pre' ? '⏳ *Pré-reserva feita pelo painel*' : '🔒 *Bloqueio feito pelo painel*'}${por}`, `${onde} · ${dataBR(r.data)}${r.inicio ? ` · ${r.inicio} às ${r.fim}` : ''}`];
+    if (r.resp) l.push(`${r.resp}${r.telefone ? ' · ' + r.telefone : ''}`);
+    if (r.obs) l.push(`📝 ${String(r.obs).slice(0, 200)}`);
+    return l.join('\n');
+  }
+  const base = texto(r, motivo === 'pago' || motivo === 'marcou' ? 'pago' : 'aguardando').split('\n');
+  base[0] = motivo === 'marcou' ? `✅ *Marcado como pago pelo painel*${por}` : `${base[0].replace(/\*$/, '').replace(/\*([^*]*)\*/, '*$1*')} · pelo painel${por}`;
+  if (motivo !== 'pago' && motivo !== 'marcou' && r.cobranca === 'receber') base.push('💳 PIX sai sozinho 24h antes');
+  if (r.partes) { let n = 0; try { n = (typeof r.partes === 'string' ? JSON.parse(r.partes) : r.partes).filter((x) => x.status !== 'isento').length; } catch {} if (n > 1) base.push(`💸 PIX dividido em ${n}`); }
+  return base.join('\n');
+}
 async function enviar(msg) {
   const ds = destinos();
   if (!ds.length) return { enviados: 0, motivo: 'NOTIFY_WHATSAPP não configurado' };
@@ -135,4 +151,4 @@ function textoEstorno(r, tipo, valor) {
   const wa = linkCliente(r.telefone); if (wa) linhas.push(`👉 Chamar no WhatsApp: ${wa}`);
   return linhas.join('\n');
 }
-module.exports = { textoCobranca, textoEstorno, textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
+module.exports = { textoPainel, textoCobranca, textoEstorno, textoSaldo, textoRenovacao, textoNaoRenovou, avisarReserva, avisarFixo, avisarFixosAfetados, textoFixo, textoAfetados, enviar, texto, destinos, setDestinos, normFone };
