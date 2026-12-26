@@ -242,6 +242,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
           <label>Horário nas quadras <small class="vazio" id="n-grade-msg">toque no horário em que começa</small></label>
           <div class="ngrade" id="n-grade"></div>
         </div>
+        <div id="n-esporte-box" hidden><label>Esporte</label><div class="seg2 seg-tipo" id="n-esporte"><button type="button" data-esp-q="beach" aria-pressed="true">🎾 Beach</button><button type="button" data-esp-q="volei" aria-pressed="false">🏐 Vôlei</button><button type="button" data-esp-q="futevolei" aria-pressed="false">⚽ Futevôlei</button></div></div>
         <div class="grid2" id="n-valor-row">
           <div><label>Valor combinado (R$) <small class="vazio" id="n-valor-dica">vazio = preço da tabela</small></label><input type="number" step="0.01" id="n-valor"></div>
           <div></div>
@@ -851,7 +852,7 @@ function itemReserva(r) {
   if (r.origem === 'site' || r.partes) acoes.push(`<button class="b" data-cp-url="${r.partes ? 'acompanhar' : 'pagar'}/${r.id}">${r.partes ? 'Link de acompanhar' : 'Link da reserva'}</button>`);
   if (r.status === 'pendente' && r.mp_payment_id && r.mp_payment_id !== 'partes' && r.origem === 'admin') acoes.push(`<button class="b" data-link="${r.id}">Copiar link do PIX</button>`);
   if (r.status === 'pendente' && $('#aviso-teste').hidden === false && (r.origem === 'site' || r.mp_payment_id)) acoes.push(`<button class="b" data-acao="simular_pago" data-id="${r.id}">Simular PIX</button>`);
-  if (!['cancelada'].includes(r.status) && r.tipo !== 'bloqueio') acoes.push(`<button class="b" data-editar-valor="${r.id}" data-valor="${r.valor}">Editar valor</button>`);
+  if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b" data-editar="${r.id}">✏️ Editar</button>`);
   // paga pelo site no PIX: dá para remarcar ou cancelar devolvendo o valor (no fixo mensal, o valor só deste dia)
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
   if (r.tipo === 'fixo' && r.status !== 'cancelada') acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}">👥 Quem joga</button>`);
@@ -892,6 +893,7 @@ function bindAcoes(depois = carregarAgenda) {
     try { await api(`/admin/api/reservas/${b.dataset.partePago}`, { method: 'POST', body: JSON.stringify({ acao: 'parte_pago', parte: Number(b.dataset.i) }) }); depois(); } catch (e) { alert(e.message); }
   });
   document.querySelectorAll('[data-link]').forEach((b) => b.onclick = () => { const l = `${location.origin}/pagar/${b.dataset.link}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Link copiado!'; }, () => prompt('Link do PIX:', l)); });
+  document.querySelectorAll('[data-editar]').forEach((b) => b.onclick = () => abrirEditar((window.__lista || []).find((x) => x.id === b.dataset.editar) || (window.__busca || []).find((x) => x.id === b.dataset.editar) || (calDados && calDados.reservas || []).find((x) => x.id === b.dataset.editar), depois));
   document.querySelectorAll('[data-editar-valor]').forEach((b) => b.onclick = async () => {
     const atual = Number(b.dataset.valor).toFixed(2).replace('.', ',');
     const novo = prompt('Valor total combinado (R$). Ex.: 1500. O link do restante sai só com a diferença do que já foi pago:', atual);
@@ -1058,6 +1060,37 @@ $('#fer-ok').onclick = () => {
   $('#c-feriados').value = [...ferLer(), iso].sort().join('\n'); ferRender();
   $('#fer-d').value = ''; $('#fer-m').value = ''; $('#fer-a').value = ''; ferSalvar(`Feriado ${d}/${m}/${a} adicionado.`);
 };
+// ---------- tela Editar reserva ----------
+function abrirEditar(r, depois) {
+  if (!r) return;
+  let m = $('#ed'); if (!m) { m = document.createElement('div'); m.id = 'ed'; m.className = 'modal-fundo'; document.body.appendChild(m); }
+  let esp = r.esporte || 'beach';
+  const brlIn = (v) => Number(v || 0).toFixed(2).replace('.', ',');
+  m.innerHTML = `<div class="modal"><h3>✏️ Editar reserva</h3>
+    <p class="vazio" style="margin:0 0 8px">${r.data.split('-').reverse().join('/')}${r.inicio ? ` · ${r.inicio}–${r.fim}` : ''} · ${r.tipo === 'quadra' ? (r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra') : r.tipo === 'evento' ? (r.espaco === 'quiosque' ? 'Quiosque' : 'Arena Completa') : 'Bloqueio'}</p>
+    <label>Nome do responsável</label><input id="ed-resp" value="${esc(r.resp || '')}">
+    <label>Telefone (WhatsApp)</label><input id="ed-tel" inputmode="tel" value="${esc(r.telefone || '')}">
+    ${r.tipo === 'quadra' ? `<label>Esporte</label><div class="seg2 seg-tipo" id="ed-esp">${[['beach', '🎾 Beach'], ['volei', '🏐 Vôlei'], ['futevolei', '⚽ Futevôlei']].map(([k, l]) => `<button type="button" data-e="${k}" aria-pressed="${k === esp}">${l}</button>`).join('')}</div>` : ''}
+    ${r.tipo !== 'bloqueio' ? `<label>Valor total (R$)</label><input id="ed-valor" inputmode="decimal" value="${brlIn(r.valor)}">` : ''}
+    <label>Observação</label><input id="ed-obs" value="${esc(r.obs || '')}">
+    <p class="vazio" style="margin:10px 0 0">Para mudar o dia ou o horário, use <b>Remarcar</b>. Para mais tempo jogado, use <b>Tempo extra</b>.</p>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" type="button" id="ed-ok">Salvar</button><button class="b" type="button" id="ed-x">Fechar</button></div>
+    <div class="msg" id="ed-msg"></div></div>`;
+  m.hidden = false;
+  m.querySelectorAll('[data-e]').forEach((b) => b.onclick = () => { esp = b.dataset.e; m.querySelectorAll('[data-e]').forEach((x) => x.setAttribute('aria-pressed', x === b)); });
+  $('#ed-x').onclick = () => { m.hidden = true; };
+  m.onclick = (e) => { if (e.target === m) m.hidden = true; };
+  $('#ed-ok').onclick = async () => {
+    const body = { acao: 'editar', resp: $('#ed-resp').value, telefone: $('#ed-tel').value, obs: $('#ed-obs').value, esporte: r.tipo === 'quadra' ? esp : undefined,
+      valor: $('#ed-valor') ? $('#ed-valor').value.trim().replace(/\./g, '').replace(',', '.') : undefined };
+    const manda = (extra) => api(`/admin/api/reservas/${r.id}`, { method: 'POST', body: JSON.stringify({ ...body, ...extra }) });
+    try {
+      let j; try { j = await manda({}); } catch (er) { if (er.codigo !== 'esporte_aviso' || !confirm(`${er.message}\n\nMudar mesmo assim?`)) throw er; j = await manda({ confirmaEsporte: true }); }
+      $('#ed-msg').className = 'msg ok'; $('#ed-msg').textContent = j.mudou && j.mudou.length ? 'Salvo: ' + j.mudou.join(' · ') : 'Nada mudou.';
+      setTimeout(() => { m.hidden = true; if (depois) depois(); }, 900);
+    } catch (er) { $('#ed-msg').className = 'msg err'; $('#ed-msg').textContent = er.message; }
+  };
+}
 // pré-reserva vira reserva de verdade: abre a Nova reserva já preenchida (evento se era a Arena toda, quadra se eram quadras)
 async function confirmarPre(r) {
   if (!r) return;
@@ -1114,12 +1147,14 @@ function quemVisivel() {
 }
 $('#n-pag').onchange = dicaPag;
 document.querySelectorAll('[data-tipo]').forEach((b) => b.onclick = () => { if ($('#n-tipo').value === b.dataset.tipo) return; $('#n-tipo').value = b.dataset.tipo; $('#n-tipo').onchange(); });
+let nEsporte = 'beach';
+document.querySelectorAll('[data-esp-q]').forEach((b) => b.onclick = () => { nEsporte = b.dataset.espQ; document.querySelectorAll('[data-esp-q]').forEach((x) => x.setAttribute('aria-pressed', x === b)); });
 function ajustaForm() {
   const t = $('#n-tipo').value;
   document.querySelectorAll('[data-tipo]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.tipo === t));
   $('#n-alvo-box').hidden = t !== 'bloqueio';
   $('#n-esp-box').hidden = t !== 'evento';
-  $('#n-grade-box').hidden = !deQuadra();
+  $('#n-grade-box').hidden = !deQuadra(); $('#n-esporte-box').hidden = t !== 'quadra';
   $('#n-horas').hidden = deQuadra();
   $('#n-fixo-box').hidden = true; // fixo agora é na aba Fixos
   $('#n-valor-row').hidden = (t === 'bloqueio' && nv.alvo === 'tudo') || t === 'quadra'; if (t === 'quadra') $('#n-valor').value = '';
@@ -1267,7 +1302,7 @@ $('#f-nova').onsubmit = async (e) => {
   if (q && (nv.ini === null || nv.fim === null)) { $('#n-msg').className = 'msg err'; $('#n-msg').textContent = 'Escolha o horário na tabela das quadras (começo e fim).'; return; }
   const pag = $('#n-pag').value;
   { const sem = $('#n-div').checked ? nv.pg.filter((x) => !x.a.trim()).length : 0; if (sem && !respPaga() && !confirm(`${sem} linha${sem > 1 ? 's' : ''} de PIX sem nome: ${sem > 1 ? 'vão' : 'vai'} sair como "Galera". Quer gerar assim mesmo? (Toque em Cancelar para escrever o nome.)`)) return; }
-  const body = { deBloqueio: nv.conv && nv.conv.id && ['quadra', 'evento'].includes(t) ? nv.conv.id : undefined, deFixo: nv.conv && nv.conv.deFixo && t === 'quadra' ? { id: nv.conv.deFixo } : undefined, tipo: t, data: $('#n-data').value,
+  const body = { esporte: t === 'quadra' ? nEsporte : undefined, deBloqueio: nv.conv && nv.conv.id && ['quadra', 'evento'].includes(t) ? nv.conv.id : undefined, deFixo: nv.conv && nv.conv.deFixo && t === 'quadra' ? { id: nv.conv.deFixo } : undefined, tipo: t, data: $('#n-data').value,
     inicio: q ? hhmm(nv.ini) : ($('#n-ini').value || null), fim: q ? hhmm(nv.fim) : ($('#n-fim').value || null),
     quadras: q ? nv.quadras.length : 0, quadras_num: q ? nv.quadras.join(',') : null,
     espaco: t === 'evento' ? nv.esp : t === 'bloqueio' ? (nv.alvo === 'tudo' ? 'tudo' : null) : null,
@@ -1291,7 +1326,10 @@ $('#f-nova').onsubmit = async (e) => {
   $('#n-msg').className = 'msg'; $('#n-msg').textContent = body.partes && body.partes.length ? `Gerando ${body.partes.length} PIX… pode levar alguns segundos.` : 'Salvando…';
   const solta = () => { if (btSalvar) { delete btSalvar.dataset.ocupado; btSalvar.textContent = btSalvar.dataset.txt || 'Salvar reserva'; } };
   try {
-    const r = await api('/admin/api/reservas', { method: 'POST', body: JSON.stringify(body) }).finally(solta);
+    let r;
+    try { r = await api('/admin/api/reservas', { method: 'POST', body: JSON.stringify(body) }); }
+    catch (er) { if (er.codigo !== 'esporte_aviso' || !confirm(`${er.message}\n\nSalvar mesmo assim?`)) throw er; r = await api('/admin/api/reservas', { method: 'POST', body: JSON.stringify({ ...body, confirmaEsporte: true }) }); }
+    finally { solta(); }
     $('#n-msg').className = 'msg ok';
     $('#n-msg').textContent = pag === 'receber' ? 'Reserva salva. O PIX sai sozinho 24h antes e o link chega no WhatsApp de vocês.' : 'Reserva salva.';
     if (r.links) linksPartes(r); else if (r.link) linkPix(r);

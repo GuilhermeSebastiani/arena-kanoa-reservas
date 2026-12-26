@@ -924,6 +924,14 @@ async function verificarCobrancas() {
   await verificarPrazoPartes();
   await lembrarPartes();
 }
+// regra dos esportes vista pelo painel (o dono pode passar por cima confirmando)
+async function regraEsportePainel(c, r, esporte, excluirId) {
+  if (r.tipo !== 'quadra' || !r.inicio || !r.fim) return {};
+  const doDia = (await reservasEntre(r.data, r.data)).filter((x) => x.id !== excluirId && x.grupo !== excluirId);
+  const oc = L.ocupacaoDoDia(c, r.data, doDia, agoraISO());
+  const qs = String(r.quadras_num || '').split(',').map(Number).filter(Boolean);
+  return L.regraEsporte(oc, L.toMin(r.inicio), L.toMin(r.fim), esporte, qs.length ? qs : [1]);
+}
 async function criarReservaAdmin(b, eu) {
   const c = await cfg();
   const tipo = ['quadra', 'evento', 'bloqueio'].includes(b.tipo) ? b.tipo : 'quadra';
@@ -1018,10 +1026,15 @@ async function criarReservaAdmin(b, eu) {
     }
     if (r.quadras_num && r.quadras_num.split(',').length !== r.quadras) r.quadras = r.quadras_num.split(',').length;
   }
+  if (r.tipo === 'quadra') {
+    r.esporte = L.ESPORTES[b.esporte] ? b.esporte : 'beach';
+    const regra = await regraEsportePainel(c, r, r.esporte, b.deBloqueio);
+    if ((regra.bloqueio || regra.aviso) && !b.confirmaEsporte) throw Object.assign(new Error(regra.msg), { status: 409, codigo: 'esporte_aviso' });
+  }
   await db.run(
-    `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por, cobranca)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17,$18)`,
-    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, pagamento === 'pago' ? r.valor : 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu), r.cobranca],
+    `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por, cobranca, esporte)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17,$18,$19)`,
+    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, pagamento === 'pago' ? r.valor : 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu), r.cobranca, r.esporte || null],
   );
   if (r.partes) {
     await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(r.partes), r.id]);
@@ -1726,6 +1739,36 @@ async function rotear(req, res) {
       }
       else if (b.acao === 'simular_pago' && mp.modoTeste()) await aplicarPagamento(r, { status: 'approved', pagoEm: agoraISO() });
       else if (b.acao === 'obs') { await db.run('UPDATE reservas SET obs = $1 WHERE id = $2', [String(b.obs || '').slice(0, 400), r.id]); await registrar(r.id, eu, 'editou a observação'); }
+      else if (b.acao === 'editar') {
+        // tela "Editar reserva": nome, telefone, esporte, valor e observação de uma vez (dia e horário ficam no Remarcar)
+        const mud = []; const set = {};
+        const nome = String(b.resp ?? r.resp ?? '').trim().slice(0, 80); if (!nome) return erro(res, 400, 'Escreva o nome.');
+        if (nome !== (r.resp || '')) { set.resp = nome; mud.push(`nome: ${r.resp || '—'} → ${nome}`); }
+        const tel = String(b.telefone ?? r.telefone ?? '').replace(/[^\d+]/g, '').slice(0, 20);
+        if (tel !== (r.telefone || '')) { set.telefone = tel || null; mud.push(`telefone: ${r.telefone || '—'} → ${tel || '—'}`); }
+        if (r.tipo === 'quadra' && b.esporte && L.ESPORTES[b.esporte] && b.esporte !== (r.esporte || 'beach')) {
+          const regra = await regraEsportePainel(c, r, b.esporte, r.id);
+          if ((regra.bloqueio || regra.aviso) && !b.confirmaEsporte) return send(res, 409, { erro: regra.msg, codigo: 'esporte_aviso' });
+          set.esporte = b.esporte; mud.push(`esporte: ${L.ESPORTES[r.esporte || 'beach']} → ${L.ESPORTES[b.esporte]}`);
+        }
+        if (b.valor !== undefined && b.valor !== '' && r.tipo !== 'bloqueio') {
+          const v = L.round2(Number(String(b.valor).replace(',', '.')));
+          if (!(v >= 0) || v > 100000) return erro(res, 400, 'Valor inválido.');
+          if (Math.abs(v - Number(r.valor)) > 0.004) {
+            set.valor = v; mud.push(`valor: ${reais(r.valor)} → ${reais(v)}`);
+            const sal = await lerSaldos();
+            const alvo = r.grupo ? (await db.get('SELECT id FROM reservas WHERE grupo = $1 AND valor_pix > 0', [r.grupo]) || r).id : r.id;
+            if (sal[alvo] && sal[alvo].status !== 'pago') { delete sal[alvo]; await salvarSaldos(sal); }
+          }
+        }
+        if (b.obs !== undefined) { const o = String(b.obs).trim().slice(0, 300); if (o !== (r.obs || '')) { set.obs = o || null; mud.push('observação'); } }
+        const cols = Object.keys(set);
+        if (cols.length) {
+          await db.run(`UPDATE reservas SET ${cols.map((k, i) => `${k} = $${i + 1}`).join(', ')} WHERE id = $${cols.length + 1}`, [...cols.map((k) => set[k]), r.id]);
+          await registrar(r.id, eu, `editou: ${mud.join(' · ')}`);
+        }
+        return send(res, 200, { ok: true, mudou: mud });
+      }
       else if (b.acao === 'valor') {
         // valor combinado / desconto depois da reserva feita (não mexe no que já foi pago de sinal)
         const v = L.round2(Number(String(b.valor).replace(',', '.')));
