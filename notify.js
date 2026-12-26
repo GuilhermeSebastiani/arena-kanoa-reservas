@@ -21,7 +21,7 @@ function linkCliente(tel) {
 }
 // link direto para a reserva no painel (abre o Calendário no dia, com ela destacada)
 const HOST_PAINEL = (process.env.BASE_URL || 'https://reservas.arenakanoa.com.br').replace(/\/$/, '').replace(/^https?:\/\//, '');
-const linkPainel = (r) => (r && r.id && r.data ? `${HOST_PAINEL}/admin?dia=${r.data}&r=${r.id}` : '');
+const linkPainel = (r) => (r && r.id && r.data ? `${HOST_PAINEL}${(process.env.ADMIN_PATH || '/kanoa-adm-9x4q7').replace(/\/$/, '')}?dia=${r.data}&r=${r.id}` : '');
 function texto(r, motivo) {
   const quadra = r.tipo === 'quadra';
   const cab = motivo === 'conflito' ? '⚠️ *PIX pago fora do prazo e o horário já estava ocupado!* Devolver ou remarcar.'

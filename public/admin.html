@@ -1575,7 +1575,7 @@ $('#f-usu').onsubmit = async (e) => {
   e.preventDefault();
   try {
     const nu = await api('/admin/api/usuarios', { method: 'POST', body: JSON.stringify({ nome: $('#u-nome').value, login: $('#u-login').value }) });
-    $('#u-msg').className = 'msg ok'; $('#u-msg').textContent = `Usuário criado. Mande para a pessoa (só para ela): entrar em reservas.arenakanoa.com.br/admin com o usuário "${nu.login}", o código ${nu.codigo} e criar a própria senha. O código vale 72h.`; $('#f-usu').reset(); carregarUsu();
+    $('#u-msg').className = 'msg ok'; $('#u-msg').textContent = `Usuário criado. Mande para a pessoa (só para ela): entrar em ${location.host}${location.pathname} com o usuário "${nu.login}", o código ${nu.codigo} e criar a própria senha. O código vale 72h.`; $('#f-usu').reset(); carregarUsu();
   } catch (er) { $('#u-msg').className = 'msg err'; $('#u-msg').textContent = er.message; }
 };
 $('#sair-eu').onclick = async () => { if (!confirm('Sair do painel em todos os aparelhos (inclusive este)? Depois é só entrar de novo com a sua senha.')) return; try { await api('/admin/api/sair-todos', { method: 'POST', body: '{}' }); } catch {} location.reload(); };

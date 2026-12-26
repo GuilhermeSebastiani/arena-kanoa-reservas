@@ -10,6 +10,8 @@ const { open } = require('./db');
 
 const PORT = Number(process.env.PORT || 3000);
 const BASE_URL = (process.env.BASE_URL || '').replace(/\/$/, '');
+// endereço do painel: fica escondido (o /admin antigo responde "não encontrado")
+const PAINEL = (process.env.ADMIN_PATH || '/kanoa-adm-9x4q7').replace(/\/$/, '');
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const EXPORT_TOKEN = process.env.EXPORT_TOKEN || '';
 const SITE_ORIGIN = process.env.SITE_ORIGIN || 'https://arenakanoa.com.br';
@@ -1316,8 +1318,14 @@ async function rotear(req, res) {
 
   // páginas
   if (M === 'GET' && (p === '/' || p === '/index.html')) return estatico(res, 'index.html');
-  if (M === 'GET' && (p === '/admin' || p === '/admin/')) { res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('Content-Security-Policy', "frame-ancestors 'none'"); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Content-Type-Options', 'nosniff'); return estatico(res, 'admin.html'); }
-  if (M === 'GET' && p === '/admin.webmanifest') return estatico(res, 'admin.webmanifest');
+  if (M === 'GET' && (p === PAINEL || p === PAINEL + '/')) {
+    const html = fs.readFileSync(path.join(__dirname, 'public', 'admin.html'), 'utf8').replace('/admin.webmanifest', `${PAINEL}.webmanifest`).replace("{ scope: '/admin' }", `{ scope: '${PAINEL}' }`).replace('<head>', '<head><meta name="robots" content="noindex,nofollow">');
+    return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' });
+  }
+  if (M === 'GET' && p === `${PAINEL}.webmanifest`) {
+    const mf = fs.readFileSync(path.join(__dirname, 'public', 'admin.webmanifest'), 'utf8').replace(/"\/admin(\?app=1)?"/g, (_, q) => `"${PAINEL}${q || ''}"`);
+    return send(res, 200, mf, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' });
+  }
   if (M === 'GET' && p === '/admin-sw.js') return estatico(res, 'admin-sw.js');
   if (M === 'GET' && /^\/[\w.-]+\.(png|jpg|svg|ico)$/.test(p)) return estatico(res, p.slice(1));
   // acervo de fotos/vídeos e campanhas (ex.: /midia/fotos/quadra1.jpg, /promo/arenakanoa_fimdeano_01.jpg)
@@ -1575,8 +1583,16 @@ async function rotear(req, res) {
     if (dono) { bloqFalhasDono.delete(chaveDono); bloqDono.delete(chaveDono); }
     else await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]);
     const seguro = (req.headers['x-forwarded-proto'] || '') === 'https' ? '; Secure' : '';
-    avisos.enviar(`🔐 *Entrou no painel:* ${u.nome || u.login} · ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${aparelhoDe(req)}\nSe não foi essa pessoa, troque a senha dela em Usuários (ou use "Sair de todos os aparelhos").`).catch(() => {});
-    return send(res, 200, { ok: true, nome: u.nome }, { 'Set-Cookie': `adm=${encodeURIComponent(cookieSessao(u.id, u.hash, u.sessao))}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${30 * 86400}${seguro}` });
+    // aparelhos conhecidos de cada usuário: só avisa no WhatsApp quando entra por um aparelho novo
+    const mD = /(?:^|;\s*)adm_disp=([a-f0-9-]{36})/.exec(req.headers.cookie || ''); const disp = mD ? mD[1] : uid();
+    let conhecidos = []; try { conhecidos = JSON.parse(u.aparelhos || '[]'); } catch {}
+    const hd = crypto.createHash('sha256').update(disp).digest('hex').slice(0, 24);
+    if (!conhecidos.includes(hd)) {
+      if (conhecidos.length) avisos.enviar(`🔐 *Aparelho novo entrou no painel:* ${u.nome || u.login} · ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${aparelhoDe(req)}\nSe não foi essa pessoa, troque a senha dela em Usuários (ou use "Desconectar todos os usuários").`).catch(() => {});
+      conhecidos = [...conhecidos, hd].slice(-12);
+      await db.run('UPDATE usuarios SET aparelhos = $1 WHERE id = $2', [JSON.stringify(conhecidos), u.id]);
+    }
+    return send(res, 200, { ok: true, nome: u.nome }, { 'Set-Cookie': [`adm=${encodeURIComponent(cookieSessao(u.id, u.hash, u.sessao))}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${30 * 86400}${seguro}`, `adm_disp=${disp}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${5 * 365 * 86400}${seguro}`] });
   }
   if (M === 'POST' && p === '/admin/logout') return send(res, 200, { ok: true }, { 'Set-Cookie': 'adm=; Path=/; Max-Age=0' });
 
