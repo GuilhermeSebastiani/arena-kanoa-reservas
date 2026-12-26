@@ -749,7 +749,7 @@ function relatorio(k) {
     lin = R.eventos.map((r) => `<td>${quando(r)}</td><td>${esc(r.resp || '—')}${r.telefone ? `<br><small class="vazio">${esc(r.telefone)}</small>` : ''}</td><td>${nomeLocal(r).replace('Evento · ', '')}</td><td>${SITUA[r.status] || r.status}</td><td class="v">${brl(r.valor)}</td><td class="v">${brl(faltaPagar(r))}</td>`);
     tot = `Total ${brl(R.eventos.reduce((t, r) => t + Number(r.valor || 0), 0))} · falta receber ${brl(R.eventos.reduce((t, r) => t + faltaPagar(r), 0))}`;
   } else if (k === 'pend') {
-    const COB = { total: 'PIX gerado', sinal: 'PIX do sinal', receber: 'a receber (PIX 24h antes)' };
+    const COB = { total: 'PIX gerado', sinal: 'PIX do sinal', receber: 'a receber (PIX 24h antes)', manual: 'a receber (gerar PIX)' };
     tit = 'Pendentes (PIX ou a receber)'; cab = '<th>Quando</th><th>Quem</th><th>O quê</th><th>Cobrança</th><th class="v">Falta</th>';
     lin = R.pend.map((r) => `<td>${quando(r)}</td><td>${esc(r.resp || '—')}${r.telefone ? `<br><small class="vazio">${esc(r.telefone)}</small>` : ''}</td><td>${nomeLocal(r)}</td><td>${r.origem === 'site' ? 'site · aguardando PIX' : COB[r.cobranca] || 'aguardando'}</td><td class="v">${brl(faltaPagar(r))}</td>`);
     tot = `Falta receber ${brl(R.pend.reduce((t, r) => t + faltaPagar(r), 0))}`;
@@ -857,6 +857,7 @@ function itemReserva(r) {
   const devolve = r.status === 'confirmada' && r.origem === 'site' && r.mp_payment_id && r.mp_payment_id !== 'partes' && ['quadra', 'fixo'].includes(r.tipo) && Number(r.valor) > 0;
   if (r.tipo === 'fixo' && r.status !== 'cancelada') acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}">👥 Quem joga</button>`);
   else if (r.tipo === 'quadra' && ['confirmada', 'pendente'].includes(r.status)) acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}" data-qji="${esc(r.partes ? '' : (r.resp || ''))}" data-qjavulsa="1">👥 Quem jogou</button>`);
+  if (r.status === 'pendente' && r.tipo !== 'bloqueio' && ['manual', 'receber'].includes(r.cobranca) && !r.mp_payment_id) acoes.push(`<button class="b pri" data-gerapix="${r.id}">💳 Gerar PIX agora</button>`);
   if (r.tipo === 'quadra' && r.status === 'pendente' && r.inicio && !(() => { try { return JSON.parse(r.partes || '[]') || []; } catch { return []; } })().some((x) => x.status === 'pago')) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
   if (r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada') acoes.push(`<button class="b pri" data-pre="${r.id}">✅ Confirmar reserva</button>`);
   else if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
@@ -893,6 +894,17 @@ function bindAcoes(depois = carregarAgenda) {
     try { await api(`/admin/api/reservas/${b.dataset.partePago}`, { method: 'POST', body: JSON.stringify({ acao: 'parte_pago', parte: Number(b.dataset.i) }) }); depois(); } catch (e) { alert(e.message); }
   });
   document.querySelectorAll('[data-link]').forEach((b) => b.onclick = () => { const l = `${location.origin}/pagar/${b.dataset.link}`; navigator.clipboard.writeText(l).then(() => { b.textContent = 'Link copiado!'; }, () => prompt('Link do PIX:', l)); });
+  document.querySelectorAll('[data-gerapix]').forEach((b) => b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Gerando…';
+    try {
+      const j = await api(`/admin/api/reservas/${b.dataset.gerapix}`, { method: 'POST', body: JSON.stringify({ acao: 'gerar_pix' }) });
+      let m = $('#gp'); if (!m) { m = document.createElement('div'); m.id = 'gp'; m.className = 'modal-fundo'; document.body.appendChild(m); }
+      m.innerHTML = `<div class="modal"><h3>💳 PIX gerado</h3>${j.links ? `<ul class="partes-lista">${j.links.map((l) => l.dono ? `<li class="ok">✅ ${esc(l.nome)} · dono</li>` : `<li>${esc(l.nome)}: <b>${brl2(l.valor)}</b> <button type="button" data-cp="${l.link}">Copiar link</button></li>`).join('')}</ul><button class="btn" type="button" id="gp-grupo">Copiar mensagem para o grupo</button>` : `<p>PIX de <b>${brl2(j.valor)}</b>. Link para pagar:<br>${j.link}</p><button class="btn" type="button" data-cp="${j.link}">Copiar link</button>`} <button class="b" type="button" id="gp-x">Fechar</button></div>`;
+      m.hidden = false; m.querySelectorAll('[data-cp]').forEach((x) => x.onclick = () => navigator.clipboard.writeText(x.dataset.cp).then(() => x.textContent = 'Copiado!'));
+      if (j.mensagemGrupo) $('#gp-grupo').onclick = () => navigator.clipboard.writeText(j.mensagemGrupo).then(() => $('#gp-grupo').textContent = 'Mensagem copiada!');
+      $('#gp-x').onclick = () => { m.hidden = true; depois(); };
+    } catch (er) { alert(er.message); b.disabled = false; b.textContent = '💳 Gerar PIX agora'; }
+  });
   document.querySelectorAll('[data-editar]').forEach((b) => b.onclick = () => abrirEditar((window.__lista || []).find((x) => x.id === b.dataset.editar) || (window.__busca || []).find((x) => x.id === b.dataset.editar) || (calDados && calDados.reservas || []).find((x) => x.id === b.dataset.editar), depois));
   document.querySelectorAll('[data-editar-valor]').forEach((b) => b.onclick = async () => {
     const atual = Number(b.dataset.valor).toFixed(2).replace('.', ',');
@@ -987,12 +999,12 @@ const DONOS = ['Guilherme', 'Jussara', 'Juliana', 'Tiago'];
 let nDataCarregada = null;
 const nv = { alvo: 'tudo', esp: 'arena', dia: null, ini: null, fim: null, quadras: [], donos: [] };
 const OPC = {
-  evento: [['pago', 'Paga (direto no MP ou já recebida)'], ['sinal', 'Gerar PIX do sinal (20%)'], ['total', 'Gerar PIX de 100%'], ['receber', 'A receber · segura a data (PIX sai 24h antes)']],
-  quadra: [['total', 'Gerar PIX agora'], ['pago', 'Paga (direto no MP ou já recebida)'], ['receber', 'A receber · segura o horário (PIX sai 24h antes)']],
+  evento: [['pago', 'Paga (direto no MP ou já recebida)'], ['sinal', 'Gerar PIX do sinal (20%)'], ['total', 'Gerar PIX de 100%'], ['receber', 'A receber · segura a data (PIX sai 24h antes)'], ['manual', 'A receber · eu gero o PIX depois']],
+  quadra: [['total', 'Gerar PIX agora'], ['pago', 'Paga (direto no MP ou já recebida)'], ['receber', 'A receber · segura o horário (PIX sai 24h antes)'], ['manual', 'A receber · eu gero o PIX depois']],
   bloqueioQ: [['sem', 'Sem pagamento (uso nosso)'], ['pre', 'Pré-reserva · vai confirmar depois'], ['total', 'Gerar PIX agora']],
   bloqueioA: [['sem', 'Sem pagamento (uso nosso)'], ['pre', 'Pré-reserva · vai confirmar depois']],
 };
-const DICA = { pre: 'Segura o horário para quem ainda vai confirmar. Depois, na Agenda, toque em "✅ Confirmar reserva" para virar reserva com pagamento, ou em Cancelar para liberar.', sinal: 'O restante vai sozinho por link 24h antes do evento, no WhatsApp de vocês para mandar ao cliente.', total: 'O link do PIX aparece aqui depois de salvar, para mandar ao cliente.', receber: 'Fica reservado. 24h antes o PIX do valor todo é gerado e o link chega no WhatsApp de vocês.', pago: '', sem: '' };
+const DICA = { manual: 'Fica reservado sem gerar nada. Quando quiser cobrar, toque em "💳 Gerar PIX agora" na Agenda (ou em "💰 Gerar PIX da galera" para dividir).', pre: 'Segura o horário para quem ainda vai confirmar. Depois, na Agenda, toque em "✅ Confirmar reserva" para virar reserva com pagamento, ou em Cancelar para liberar.', sinal: 'O restante vai sozinho por link 24h antes do evento, no WhatsApp de vocês para mandar ao cliente.', total: 'O link do PIX aparece aqui depois de salvar, para mandar ao cliente.', receber: 'Fica reservado. 24h antes o PIX do valor todo é gerado e o link chega no WhatsApp de vocês.', pago: '', sem: '' };
 const brl2 = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const mins = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };

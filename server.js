@@ -938,7 +938,7 @@ async function criarReservaAdmin(b, eu) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.data || '')) throw Object.assign(new Error('Data inválida.'), { status: 400 });
   // pagamento escolhido no painel: pago (já recebido / direto no MP), sinal (PIX de 20% agora), total (PIX de 100% agora),
   // receber (segura a data; o PIX sai sozinho 24h antes), sem (bloqueio sem cobrança)
-  let pagamento = ['pago', 'sinal', 'total', 'receber', 'sem'].includes(b.pagamento) ? b.pagamento : (b.status === 'pendente' ? 'receber' : 'pago');
+  let pagamento = ['pago', 'sinal', 'total', 'receber', 'manual', 'sem'].includes(b.pagamento) ? b.pagamento : (b.status === 'pendente' ? 'receber' : 'pago');
   // pré-reserva: um bloqueio sem cobrança, marcado para confirmar depois (vira reserva de verdade pelo botão na Agenda)
   const pre = tipo === 'bloqueio' && b.pagamento === 'pre'; if (pre) pagamento = 'sem';
   const r = {
@@ -996,7 +996,7 @@ async function criarReservaAdmin(b, eu) {
     if (r.valor <= 0) pagamento = 'sem';
     // PIX separado por pagador (casal junto num PIX só, os outros cada um o seu)
     const ps = (Array.isArray(b.partes) ? b.partes : []).map((x) => ({ nome: String(x.nome || '').trim().slice(0, 120), pessoas: Math.max(1, Math.floor(Number(x.pessoas) || 1)), nomes: (Array.isArray(x.nomes) ? x.nomes : []).map((n) => String(n || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20) })).filter((x) => x.nome);
-    if (['total', 'receber'].includes(pagamento) && (ps.length || donos.length)) {
+    if (['total', 'receber', 'manual'].includes(pagamento) && (ps.length || donos.length)) {
       const soma = ps.reduce((t, x) => t + x.pessoas, 0);
       if (ps.length && soma !== pagantes) throw Object.assign(new Error(`Os pagadores somam ${soma} pessoa${soma === 1 ? '' : 's'}, mas são ${pagantes} pagando. Confira.`), { status: 400 });
       // sem pagadores separados: um PIX só para o restante, no nome do responsável
@@ -1010,7 +1010,7 @@ async function criarReservaAdmin(b, eu) {
       r.valor = L.round2(r.partes.filter((x) => x.status !== 'isento').reduce((t, x) => t + x.valor, 0));
     }
   }
-  r.status = ['sinal', 'total', 'receber'].includes(pagamento) ? 'pendente' : 'confirmada';
+  r.status = ['sinal', 'total', 'receber', 'manual'].includes(pagamento) ? 'pendente' : 'confirmada';
   r.cobranca = pre ? 'pre' : pagamento;
   const expira = r.status === 'pendente' ? '9999-12-31T00:00:00.000Z' : null; // pendente do painel segura a data até pagar
   // quadra: escolhida no painel (1, 2 ou 1,2) ou automática (Quadra 1 sempre que der)
@@ -1739,6 +1739,21 @@ async function rotear(req, res) {
       }
       else if (b.acao === 'simular_pago' && mp.modoTeste()) await aplicarPagamento(r, { status: 'approved', pagoEm: agoraISO() });
       else if (b.acao === 'obs') { await db.run('UPDATE reservas SET obs = $1 WHERE id = $2', [String(b.obs || '').slice(0, 400), r.id]); await registrar(r.id, eu, 'editou a observação'); }
+      else if (b.acao === 'gerar_pix') {
+        // "a receber" com PIX manual (ou o de 24h antes, adiantado): gera agora o PIX do valor todo (ou os da galera, se já estava dividido)
+        if (r.status !== 'pendente' || r.tipo === 'bloqueio') return erro(res, 400, 'Essa reserva não está aguardando pagamento.');
+        if (!(Number(r.valor) > 0)) return erro(res, 400, 'A reserva está sem valor: edite o valor antes.');
+        if (Date.parse(`${r.data}T${r.inicio || '23:59'}:00-04:00`) < Date.now()) r.deBloqueio = true;
+        if (lerPartes(r)) {
+          const partes = await gerarPixPartes(r.id);
+          await registrar(r.id, eu, 'gerou os PIX da galera');
+          return send(res, 200, { ok: true, links: partes.map((x, i) => ({ nome: x.nome, pessoas: x.pessoas, valor: x.valor, dono: x.status === 'isento', link: `${BASE_PUB}/parte/${r.id}/${i}` })), mensagemGrupo: textoGrupo(r, partes), acompanhar: `${BASE_PUB}/acompanhar/${r.id}` });
+        }
+        const falta = L.round2(Number(r.valor));
+        await gerarPixPainel(r, falta);
+        await registrar(r.id, eu, `gerou o PIX de ${reais(falta)}`);
+        return send(res, 200, { ok: true, link: `${BASE_PUB}/pagar/${r.id}`, valor: falta });
+      }
       else if (b.acao === 'editar') {
         // tela "Editar reserva": nome, telefone, esporte, valor e observação de uma vez (dia e horário ficam no Remarcar)
         const mud = []; const set = {};
