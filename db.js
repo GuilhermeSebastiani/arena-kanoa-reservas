@@ -85,6 +85,7 @@ async function open() {
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS manut TEXT');
     await db.run('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS falhas INTEGER DEFAULT 0');
     await db.run('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_ate TEXT');
+    await db.run('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS sessao TEXT');
     return db;
   }
   const { DatabaseSync } = require('node:sqlite');
@@ -109,6 +110,7 @@ async function open() {
   try { s.exec('ALTER TABLE reservas ADD COLUMN manut TEXT'); } catch {}
   try { s.exec('ALTER TABLE usuarios ADD COLUMN falhas INTEGER DEFAULT 0'); } catch {}
   try { s.exec('ALTER TABLE usuarios ADD COLUMN bloqueado_ate TEXT'); } catch {}
+  try { s.exec('ALTER TABLE usuarios ADD COLUMN sessao TEXT'); } catch {}
   // mudança do Postgres para o disco: copia os dados do banco antigo uma vez só
   if ((process.env.MIGRAR_DE || '').trim()) await migrar(db, process.env.MIGRAR_DE.trim(), require('pg').Pool);
   return db;

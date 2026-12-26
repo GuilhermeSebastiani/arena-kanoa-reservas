@@ -180,7 +180,7 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 <div id="tela-login" class="login wrap" hidden>
   <img src="/logo.png" alt="">
   <h2>Painel de reservas</h2>
-  <form id="f-login"><input id="usuario" placeholder="Usuário" autocomplete="username" autocapitalize="none" style="margin-bottom:8px"><input type="password" id="senha" placeholder="Senha" autocomplete="current-password"><input type="password" id="confirma" placeholder="Repita a senha" autocomplete="new-password" hidden style="margin-top:8px"><div id="login-dica" hidden style="font-size:14px;margin-top:8px;color:#9A4A10">É o seu primeiro acesso: a senha que você digitar agora passa a ser a sua senha.</div><button class="btn" style="width:100%">Entrar</button></form>
+  <form id="f-login"><input id="usuario" placeholder="Usuário" autocomplete="username" autocapitalize="none" style="margin-bottom:8px"><input type="password" id="senha" placeholder="Senha" autocomplete="current-password"><input type="password" id="confirma" placeholder="Repita a senha" autocomplete="new-password" hidden style="margin-top:8px"><input id="codigo-acesso" placeholder="Código de 6 números (o administrador te passou)" inputmode="numeric" maxlength="6" autocomplete="one-time-code" hidden style="margin-top:8px"><div id="login-dica" hidden style="font-size:14px;margin-top:8px;color:#9A4A10">É o seu primeiro acesso: a senha que você digitar agora passa a ser a sua senha.</div><button class="btn" style="width:100%">Entrar</button></form>
   <div class="msg err" id="login-erro"></div>
 </div>
 
@@ -405,7 +405,10 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
       </form>
     </div>
     <div class="card">
-      <h2 style="margin-top:0">Trocar minha senha</h2>
+      <h2 style="margin-top:0">Segurança</h2>
+      <p class="vazio" style="margin-top:0">Toda entrada no painel manda um aviso no WhatsApp de vocês. Se aparecer uma entrada que não foi de ninguém de vocês, use os botões abaixo e troque a senha.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><button type="button" class="b" id="sair-eu">Sair de todos os aparelhos (só eu)</button><button type="button" class="b dan" id="sair-todos">Desconectar todos os usuários</button></div>
+      <h2>Trocar minha senha</h2>
       <form id="f-senha">
         <div class="grid2">
           <div><label>Senha atual</label><input id="s-atual" type="password" autocomplete="current-password"></div>
@@ -441,9 +444,11 @@ $('#f-login').onsubmit = async (e) => {
   e.preventDefault();
   const body = { usuario: $('#usuario').value, senha: $('#senha').value };
   if (!$('#confirma').hidden) body.confirma = $('#confirma').value;
+  if (!$('#codigo-acesso').hidden) body.codigo = $('#codigo-acesso').value.trim();
   try { await api('/admin/login', { method: 'POST', body: JSON.stringify(body) }); $('#senha').value = ''; $('#confirma').value = ''; $('#confirma').hidden = true; $('#login-dica').hidden = true; abrir(); }
   catch (er) {
     $('#login-erro').textContent = er.message;
+    if (er.codigo === 'primeiro_acesso_codigo') { $('#login-dica').hidden = false; $('#codigo-acesso').hidden = false; $('#confirma').hidden = false; $('#senha').placeholder = 'Crie sua senha (mínimo 8)'; $('#codigo-acesso').focus(); return; }
     if (er.codigo === 'primeiro_acesso') { $('#login-dica').hidden = false; $('#confirma').hidden = false; $('#senha').placeholder = 'Crie sua senha (mínimo 8)'; if (body.confirma !== undefined) $('#confirma').value = ''; $('#confirma').focus(); }
   }
 };
@@ -1559,7 +1564,7 @@ async function carregarUsu() {
   });
   document.querySelectorAll('[data-zera]').forEach((b) => b.onclick = async () => {
     if (!confirm(`Zerar a senha de ${b.dataset.nome}? No próximo acesso a pessoa cria uma senha nova.`)) return;
-    try { await api(`/admin/api/usuarios/${b.dataset.zera}/zerar-senha`, { method: 'POST' }); carregarUsu(); alert(`Pronto. Avise ${b.dataset.nome} para entrar com o usuário e criar uma senha nova.`); } catch (e) { alert(e.message); }
+    try { const z = await api(`/admin/api/usuarios/${b.dataset.zera}/zerar-senha`, { method: 'POST' }); carregarUsu(); alert(`Pronto. ${b.dataset.nome} saiu de todos os aparelhos. Passe só para essa pessoa o código ${z.codigo} para ela entrar e criar a senha nova (vale 72h).`); } catch (e) { alert(e.message); }
   });
   document.querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => {
     if (!confirm('Remover este acesso?')) return;
@@ -1569,10 +1574,12 @@ async function carregarUsu() {
 $('#f-usu').onsubmit = async (e) => {
   e.preventDefault();
   try {
-    await api('/admin/api/usuarios', { method: 'POST', body: JSON.stringify({ nome: $('#u-nome').value, login: $('#u-login').value }) });
-    $('#u-msg').className = 'msg ok'; $('#u-msg').textContent = `Usuário criado. Mande para a pessoa: entrar em reservas.arenakanoa.com.br/admin com o usuário "${$('#u-login').value.trim().toLowerCase()}" e criar a própria senha.`; $('#f-usu').reset(); carregarUsu();
+    const nu = await api('/admin/api/usuarios', { method: 'POST', body: JSON.stringify({ nome: $('#u-nome').value, login: $('#u-login').value }) });
+    $('#u-msg').className = 'msg ok'; $('#u-msg').textContent = `Usuário criado. Mande para a pessoa (só para ela): entrar em reservas.arenakanoa.com.br/admin com o usuário "${nu.login}", o código ${nu.codigo} e criar a própria senha. O código vale 72h.`; $('#f-usu').reset(); carregarUsu();
   } catch (er) { $('#u-msg').className = 'msg err'; $('#u-msg').textContent = er.message; }
 };
+$('#sair-eu').onclick = async () => { if (!confirm('Sair do painel em todos os aparelhos (inclusive este)? Depois é só entrar de novo com a sua senha.')) return; try { await api('/admin/api/sair-todos', { method: 'POST', body: '{}' }); } catch {} location.reload(); };
+$('#sair-todos').onclick = async () => { if (!confirm('Desconectar TODOS os usuários de todos os aparelhos? Cada um vai precisar entrar de novo com a própria senha.')) return; try { await api('/admin/api/sair-todos', { method: 'POST', body: JSON.stringify({ todos: true }) }); } catch (e) { alert(e.message); } location.reload(); };
 $('#f-senha').onsubmit = async (e) => {
   e.preventDefault();
   try {
