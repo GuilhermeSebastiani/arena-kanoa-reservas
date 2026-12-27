@@ -613,7 +613,8 @@ async function criarReservaSite(body, ip) {
         qs = [pedida];
       }
       if (!qs) throw Object.assign(new Error('Esse horário acabou de ser ocupado. Escolha outro.'), { status: 409 });
-      const esporte = L.ESPORTES[body.esporte] ? body.esporte : 'beach';
+      if (!L.ESPORTES[body.esporte]) throw Object.assign(new Error('Escolha o esporte que vocês vão jogar.'), { status: 400 });
+      const esporte = body.esporte;
       const regra = L.regraEsporte(ocDia, L.toMin(r.inicio), L.toMin(r.fim), esporte, qs);
       if (regra.bloqueio) throw Object.assign(new Error(regra.msg), { status: 409, codigo: 'esporte_bloqueado' });
       if (regra.aviso && !body.confirmaEsporte) throw Object.assign(new Error(regra.msg), { status: 409, codigo: 'esporte_aviso' });

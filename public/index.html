@@ -443,6 +443,8 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 
 .esportes{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;gap:6px;margin:10px 0 0;background:#fff;border:1px solid var(--line,#E3D7C7);border-radius:14px;padding:10px 12px}
 .esportes>b{font:800 14px var(--body);margin-right:2px;grid-column:1/-1}
+.esportes.falta{border-color:#C0392B;box-shadow:0 0 0 3px rgba(192,57,43,.18);animation:treme .4s}
+@keyframes treme{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .esportes .chip{font-weight:700;padding-left:6px;padding-right:6px;font-size:13px;white-space:nowrap;justify-content:center}
 .modal-av{position:fixed;inset:0;background:rgba(20,14,8,.55);z-index:80;display:flex;align-items:center;justify-content:center;padding:20px}
 .modal-av[hidden]{display:none}
@@ -489,8 +491,8 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
       <button type="button" data-modo="avulso" aria-pressed="true"><b>Avulso</b><small id="sq-avulso">Um dia só</small></button>
       <button type="button" data-modo="fixo" aria-pressed="false"><b>Fixo mensal</b><small id="sq-fixo">Toda semana, o mês todo</small></button>
     </div>
-    <div class="esportes" id="esportes" role="group" aria-label="Esporte"><b>Esporte:</b>
-      <button type="button" class="chip" data-esp-sel="beach" aria-pressed="true">🎾 Beach tennis</button>
+    <div class="esportes" id="esportes" role="group" aria-label="Esporte"><b>Qual esporte vocês vão jogar? <span style="color:#C0392B;font-weight:700">(obrigatório)</span></b>
+      <button type="button" class="chip" data-esp-sel="beach" aria-pressed="false">🎾 Beach tennis</button>
       <button type="button" class="chip" data-esp-sel="volei" aria-pressed="false">🏐 Vôlei</button>
       <button type="button" class="chip" data-esp-sel="futevolei" aria-pressed="false">⚽ Futevôlei</button>
     </div>
@@ -646,7 +648,7 @@ const fmtDur = (m) => m % 60 ? `${Math.floor(m/60)}h${m%60}` : `${m/60}h`;
 const fmtData = (d) => { const [y,m,dd] = d.split('-'); const w = new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR',{weekday:'long'}); return `${w}, ${dd}/${m}/${y}`; };
 const somaMin = (hhmm, min) => { const [h,m] = hhmm.split(':').map(Number); const t = h*60+m+min; return `${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`; };
 
-const st = { esporte: 'beach', esOk: null, filtro: null, pagarTotal: false, modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, durAtalho: 60, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
+const st = { esporte: null, esOk: null, filtro: null, pagarTotal: false, modoQ: 'avulso', fx: { mes: null, itens: [], cot: null }, espacoPref: null, quadraEscolhida: null, durAtalho: 60, tipo: 'quadra', cfg: null, ano: 0, mes: 0, dias: [], data: null, dia: null, dur: null, quadras: 1, inicio: null, espaco: null, reserva: null };
 const guarda = { get(){ try { return localStorage.getItem('arena_reserva'); } catch { return null; } }, set(v){ try { v ? localStorage.setItem('arena_reserva', v) : localStorage.removeItem('arena_reserva'); } catch {} } };
 
 // identificador deste aparelho (só para o bloqueio de quem gera PIX e não paga)
@@ -1089,6 +1091,7 @@ function esportesDaOutra() {
   return [...new Set(out)];
 }
 async function checaEsporte(origem) {
+  if (!st.esporte) return true; // ainda não escolheu: confere quando escolher
   const outros = esportesDaOutra();
   if (!outros.length) return true;
   const chave = `${st.data}|${st.inicio}|${st.quadras}|${st.esporte}|${outros.slice().sort().join()}`;
@@ -1107,7 +1110,7 @@ async function checaEsporte(origem) {
   return true;
 }
 function marcaEsporte() { document.querySelectorAll('[data-esp-sel]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.espSel === st.esporte)); }
-document.querySelectorAll('[data-esp-sel]').forEach((b) => b.onclick = async () => { st.esporte = b.dataset.espSel; st.esOk = null; marcaEsporte(); if (st.inicio && st.dur) await checaEsporte('esporte'); renderDia(); });
+document.querySelectorAll('[data-esp-sel]').forEach((b) => b.onclick = async () => { $('#esportes').classList.remove('falta'); st.esporte = b.dataset.espSel; st.esOk = null; marcaEsporte(); if (st.inicio && st.dur) await checaEsporte('esporte'); renderDia(); });
 
 // ---- filtro por horário (quadra avulsa)
 function montaFiltro() {
@@ -1213,7 +1216,13 @@ function atualizaBarra() {
     $('#barra-txt').innerHTML = `<b>${brl(e.valor)}</b>${st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${d}/${m}`;
   }
 }
-$('#barra-btn').onclick = () => { $('#bloco-dados').scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => $('#nome').focus({ preventScroll: true }), 450); };
+function faltaEsporte() {
+  if (st.tipo !== 'quadra' || modoFixo() || st.esporte) return false;
+  const e = $('#esportes'); e.classList.remove('falta'); void e.offsetWidth; e.classList.add('falta');
+  e.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return true;
+}
+$('#barra-btn').onclick = () => { if (faltaEsporte()) return; $('#bloco-dados').scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => $('#nome').focus({ preventScroll: true }), 450); };
 if ('IntersectionObserver' in window) new IntersectionObserver((es) => { dadosVisivel = es[0].isIntersecting; atualizaBarra(); }, { threshold: 0.15 }).observe($('#bloco-dados'));
 
 function linhasResumo() {
@@ -1225,7 +1234,7 @@ function linhasResumo() {
   if (st.tipo === 'quadra') {
     const v = preco(st.quadras, st.dur);
     const qs = quadrasPrevistas();
-    return { html: `<div><b>${fmtData(st.data)}</b></div><div>${qs.length ? nomeQuadras(qs) : `${st.quadras} quadra${st.quadras>1?'s':''}`} · ${st.inicio} às ${somaMin(st.inicio, st.dur)} (${fmtDur(st.dur)})</div><div>Esporte: ${NOME_ESP[st.esporte][0].toUpperCase() + NOME_ESP[st.esporte].slice(1)}</div><div class="total">${brl(v)}</div>`, pix: v };
+    return { html: `<div><b>${fmtData(st.data)}</b></div><div>${qs.length ? nomeQuadras(qs) : `${st.quadras} quadra${st.quadras>1?'s':''}`} · ${st.inicio} às ${somaMin(st.inicio, st.dur)} (${fmtDur(st.dur)})</div><div>Esporte: ${st.esporte ? NOME_ESP[st.esporte][0].toUpperCase() + NOME_ESP[st.esporte].slice(1) : '<b style="color:#C0392B">escolha acima ↑</b>'}</div><div class="total">${brl(v)}</div>`, pix: v };
   }
   const e = st.dia.eventos.find((x) => x.espaco === st.espaco);
   const nome = st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque';
@@ -1375,6 +1384,7 @@ $('#btn-pix').onclick = async () => {
   if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens }, dvAtivo() && dvPagadores().length > 1 ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
   else if (st.tipo === 'quadra') Object.assign(body, { esporte: st.esporte, confirmaEsporte: !!st.esOk, dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null }, dvAtivo() && dvPagadores().length > 1 ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
   else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim(), pagarTotal: !!st.pagarTotal });
+  if (faltaEsporte()) { err.textContent = 'Escolha o esporte que vocês vão jogar.'; err.hidden = false; return; }
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }
   if (body.telefone.replace(/\D/g,'').length < 10) { err.textContent = 'Informe um telefone com DDD.'; err.hidden = false; return; }
   btn.disabled = true; btn.textContent = 'Gerando PIX…';
