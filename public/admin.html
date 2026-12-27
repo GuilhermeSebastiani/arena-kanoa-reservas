@@ -1564,7 +1564,7 @@ async function carregarUsu() {
   });
   document.querySelectorAll('[data-zera]').forEach((b) => b.onclick = async () => {
     if (!confirm(`Zerar a senha de ${b.dataset.nome}? No próximo acesso a pessoa cria uma senha nova.`)) return;
-    try { const z = await api(`/admin/api/usuarios/${b.dataset.zera}/zerar-senha`, { method: 'POST' }); carregarUsu(); alert(`Pronto. ${b.dataset.nome} saiu de todos os aparelhos. Passe só para essa pessoa o código ${z.codigo} para ela entrar e criar a senha nova (vale 72h).`); } catch (e) { alert(e.message); }
+    try { const z = await api(`/admin/api/usuarios/${b.dataset.zera}/zerar-senha`, { method: 'POST' }); carregarUsu(); const um = $('#u-msg'); um.className = 'msg ok'; um.innerHTML = `Código de <b>${esc(b.dataset.nome)}</b> (vale 72h, mande só para essa pessoa):<div style="font-size:30px;font-weight:800;letter-spacing:6px;margin:6px 0">${z.codigo}</div>Ela entra em ${location.host}${location.pathname} com o usuário dela, digita esse código e cria a senha nova.`; um.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { alert(e.message); }
   });
   document.querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => {
     if (!confirm('Remover este acesso?')) return;
