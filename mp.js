@@ -38,7 +38,7 @@ function isoBrasilia(date) {
   return d.toISOString().replace('Z', '-03:00');
 }
 
-async function criarPix({ reservaId, valor, descricao, nome, email, expiraEm, notificationUrl }) {
+async function criarPix({ reservaId, valor, descricao, nome, email, expiraEm, notificationUrl, chaveUnica }) {
   if (modo() === 'manual') {
     const chave = process.env.PIX_CHAVE;
     const copia = chave ? brCode({ chave, valor, txid: `ARENA${reservaId.replace(/-/g, '').slice(0, 12)}`, nome: process.env.PIX_NOME || 'Arena Kanoa', cidade: process.env.PIX_CIDADE || 'Sete Quedas' }) : null;
@@ -63,7 +63,8 @@ async function criarPix({ reservaId, valor, descricao, nome, email, expiraEm, no
     headers: {
       Authorization: `Bearer ${TOKEN()}`,
       'Content-Type': 'application/json',
-      'X-Idempotency-Key': reservaId,
+      // a chave de idempotência precisa mudar a cada PIX novo; com a mesma chave o Mercado Pago devolve o PIX antigo (já vencido)
+      'X-Idempotency-Key': chaveUnica || reservaId,
     },
     body: JSON.stringify(body),
   });

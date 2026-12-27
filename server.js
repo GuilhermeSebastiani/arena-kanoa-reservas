@@ -757,7 +757,7 @@ async function gerarPixPainel(r, valor) {
   const ate = Date.now() + 7 * 864e5;
   const onde = r.tipo === 'evento' ? (r.espaco === 'quiosque' ? 'Quiosque' : 'Arena Completa') : `quadra ${r.inicio || ''}`;
   const pix = await mp.criarPix({ reservaId: r.id, valor, descricao: `Arena Kanoa - ${onde} ${r.data.slice(8)}/${r.data.slice(5, 7)}`, nome: r.resp,
-    email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(ate), notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
+    email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(ate), notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined, chaveUnica: `${r.id}-${Date.now()}` });
   await db.run('UPDATE reservas SET mp_payment_id = $1, pix_copia = $2, pix_qr = $3, valor_pix = $4 WHERE id = $5', [pix.id, pix.copia || null, pix.qrBase64 || null, valor, r.id]);
   return pix;
 }
