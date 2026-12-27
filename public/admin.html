@@ -440,8 +440,10 @@ async function api(url, opts = {}) {
   return j;
 }
 function mostrarLogin() { $('#app').hidden = true; $('#tela-login').hidden = false; $('#usuario').focus(); }
+let entrando = false;
 $('#f-login').onsubmit = async (e) => {
   e.preventDefault();
+  if (entrando) return; entrando = true; setTimeout(() => { entrando = false; }, 15000);
   const body = { usuario: $('#usuario').value, senha: $('#senha').value };
   if (!$('#confirma').hidden) body.confirma = $('#confirma').value;
   if (!$('#codigo-acesso').hidden) body.codigo = $('#codigo-acesso').value.trim();
@@ -450,7 +452,7 @@ $('#f-login').onsubmit = async (e) => {
     $('#login-erro').textContent = er.message;
     if (er.codigo === 'primeiro_acesso_codigo') { $('#login-dica').hidden = false; $('#codigo-acesso').hidden = false; $('#confirma').hidden = false; $('#senha').placeholder = 'Crie sua senha (mínimo 8)'; $('#codigo-acesso').focus(); return; }
     if (er.codigo === 'primeiro_acesso') { $('#login-dica').hidden = false; $('#confirma').hidden = false; $('#senha').placeholder = 'Crie sua senha (mínimo 8)'; if (body.confirma !== undefined) $('#confirma').value = ''; $('#confirma').focus(); }
-  }
+  } finally { entrando = false; }
 };
 function avLinha(d){ const el=document.createElement('div'); el.className='av-l'; el.style.cssText='display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-bottom:8px';
   el.innerHTML='<input placeholder="Nome" class="av-n"><input placeholder="WhatsApp com DDD" inputmode="tel" class="av-f"><input placeholder="apikey" inputmode="numeric" class="av-k"><button type="button" aria-label="Remover" style="border:0;background:none;font-size:20px;cursor:pointer">×</button>';

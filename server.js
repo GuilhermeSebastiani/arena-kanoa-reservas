@@ -86,6 +86,9 @@ function contar(chave, max, janelaMs) {
   return c.n > max;
 }
 const bloqueadoAte = new Map();
+// senhas erradas por usuário: só contam as dos últimos 30 minutos (erros antigos não se somam)
+const falhasUsu = new Map();
+function somaFalha(id) { const ag = Date.now(); const l = (falhasUsu.get(id) || []).filter((t) => ag - t < 1800e3); l.push(ag); falhasUsu.set(id, l); return l.length; }
 setInterval(() => {
   const agora = Date.now();
   for (const [k, c] of contadores) if (agora - c.ini > 3600e3) contadores.delete(k);
@@ -1567,10 +1570,9 @@ async function rotear(req, res) {
       const codDig = crypto.createHash('sha256').update(String(b.codigo || '').trim()).digest('hex');
       if (!codP || !b.codigo) return send(res, 409, { erro: 'Primeiro acesso: digite o código de 6 números que o administrador te passou.', codigo: 'primeiro_acesso_codigo' });
       if (!crypto.timingSafeEqual(Buffer.from(codDig), Buffer.from(codP))) {
-        const n = (Number(u.falhas) || 0) + 1;
-        if (n >= 3) { await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = $1 WHERE id = $2', [new Date(Date.now() + 5 * 3600e3).toISOString(), u.id]); avisos.enviar(`🚨 *Painel: código de primeiro acesso errado 3 vezes* no usuário ${u.login}. Bloqueado por 5h.`).catch(() => {}); return erro(res, 423, 'Código errado 3 vezes: bloqueado por 5 horas.'); }
-        await db.run('UPDATE usuarios SET falhas = $1 WHERE id = $2', [n, u.id]);
-        return send(res, 409, { erro: 'Código de primeiro acesso incorreto.', codigo: 'primeiro_acesso_codigo' });
+        const n = somaFalha(u.id);
+        if (n >= 3) { falhasUsu.delete(u.id); await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = $1 WHERE id = $2', [new Date(Date.now() + 5 * 3600e3).toISOString(), u.id]); avisos.enviar(`🚨 *Painel: código de primeiro acesso errado 3 vezes* no usuário ${u.login}. Bloqueado por 5h.`).catch(() => {}); return erro(res, 423, 'Código errado 3 vezes: bloqueado por 5 horas.'); }
+        return send(res, 409, { erro: `Código de primeiro acesso incorreto. Restam ${3 - n} tentativa${3 - n === 1 ? '' : 's'}.`, codigo: 'primeiro_acesso_codigo' });
       }
       // primeiro acesso (ou senha zerada): a senha digitada vira a senha da pessoa, depois de confirmada
       const nova = String(b.senha || '');
@@ -1587,23 +1589,23 @@ async function rotear(req, res) {
           const ag = Date.now(); falhasDonoGeral = falhasDonoGeral.filter((t) => ag - t < 3600e3); falhasDonoGeral.push(ag);
           if (falhasDonoGeral.length === 5) avisos.enviar(`⚠️ *Painel: 5 senhas erradas no usuário administrador na última hora.* Se não foi você, alguém está tentando entrar.`).catch(() => {});
           if (falhasDonoGeral.length >= 10) { travaDonoAte = ag + 3600e3; falhasDonoGeral = []; avisos.enviar(`🚨 *Painel: 10 senhas erradas no administrador em 1 hora.* O login do administrador ficou travado por 1 hora (quem já está logado continua).`).catch(() => {}); return erro(res, 423, 'Muitas senhas erradas. Login travado por 1 hora.'); }
-          const n = (bloqFalhasDono.get(chaveDono) || 0) + 1; bloqFalhasDono.set(chaveDono, n);
-          if (n >= 3) { bloqDono.set(chaveDono, Date.now() + 5 * 3600e3); bloqFalhasDono.delete(chaveDono); return erro(res, 423, 'Senha errada 3 vezes: bloqueado por 5 horas neste aparelho.'); }
+          const n = somaFalha(chaveDono);
+          if (n >= 3) { bloqDono.set(chaveDono, Date.now() + 5 * 3600e3); falhasUsu.delete(chaveDono); return erro(res, 423, 'Senha errada 3 vezes: bloqueado por 5 horas neste aparelho.'); }
           return erro(res, 401, `Usuário ou senha incorretos. Restam ${3 - n} tentativa${3 - n === 1 ? '' : 's'}.`);
         }
-        const n = (Number(u.falhas) || 0) + 1;
+        const n = somaFalha(u.id);
         if (n >= 3) {
+          falhasUsu.delete(u.id);
           await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = $1 WHERE id = $2', [new Date(Date.now() + 5 * 3600e3).toISOString(), u.id]);
           avisos.enviar(`🚨 *Painel: senha errada 3 vezes no usuário ${u.login}* (${aparelhoDe(req)}). Bloqueado por 5h.`).catch(() => {});
           return erro(res, 423, 'Senha errada 3 vezes: usuário bloqueado por 5 horas. O administrador pode desbloquear antes.');
         }
-        await db.run('UPDATE usuarios SET falhas = $1 WHERE id = $2', [n, u.id]);
         return erro(res, 401, `Usuário ou senha incorretos. Restam ${3 - n} tentativa${3 - n === 1 ? '' : 's'}.`);
       }
       return erro(res, 401, 'Usuário ou senha incorretos.');
     }
-    if (dono) { bloqFalhasDono.delete(chaveDono); bloqDono.delete(chaveDono); }
-    else await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]);
+    if (dono) { falhasUsu.delete(chaveDono); bloqDono.delete(chaveDono); }
+    else { falhasUsu.delete(u.id); await db.run('UPDATE usuarios SET falhas = 0, bloqueado_ate = NULL WHERE id = $1', [u.id]); }
     const seguro = (req.headers['x-forwarded-proto'] || '') === 'https' ? '; Secure' : '';
     // aparelhos conhecidos de cada usuário: só avisa no WhatsApp quando entra por um aparelho novo
     const mD = /(?:^|;\s*)adm_disp=([a-f0-9-]{36})/.exec(req.headers.cookie || ''); const disp = mD ? mD[1] : uid();
