@@ -76,6 +76,22 @@ function limitado(ip, max = 12, janelaMs = 3600e3) {
   tentativas.set(ip, lista);
   return lista.length > max;
 }
+// contador leve por janela fixa (para rotas públicas que podem receber muitos pedidos)
+const contadores = new Map();
+function contar(chave, max, janelaMs) {
+  const agora = Date.now();
+  let c = contadores.get(chave);
+  if (!c || agora - c.ini > janelaMs) { c = { ini: agora, n: 0 }; contadores.set(chave, c); }
+  c.n++;
+  return c.n > max;
+}
+const bloqueadoAte = new Map();
+setInterval(() => {
+  const agora = Date.now();
+  for (const [k, c] of contadores) if (agora - c.ini > 3600e3) contadores.delete(k);
+  for (const [k, l] of tentativas) if (!l.length || agora - l[l.length - 1] > 3 * 3600e3) tentativas.delete(k);
+  for (const [k, t] of bloqueadoAte) if (t < agora) bloqueadoAte.delete(k);
+}, 600e3).unref();
 // IP real do cliente: o Render fica atrás do Cloudflare, que preenche True-Client-IP / CF-Connecting-IP.
 // O X-Forwarded-For pode ser inventado pelo cliente, então só vale o último salto (o que o proxy acrescentou).
 const ipDe = (req) => {
@@ -1331,11 +1347,17 @@ async function rotear(req, res) {
   // acervo de fotos/vídeos e campanhas (ex.: /midia/fotos/quadra1.jpg, /promo/arenakanoa_fimdeano_01.jpg)
   if ((M === 'GET' || M === 'HEAD') && /^\/(midia|promo|img)(\/[\w-]+){0,2}\/[\w.-]+\.(jpg|png|mp4|json)$/.test(p)) return estatico(res, p.slice(1), req);
   if (M === 'GET' && p === '/saude') return send(res, 200, { ok: true });
+  // limite geral da API pública por IP (a página consulta no máximo ~12 vezes por minuto)
+  if (p.startsWith('/api/') && contar(`api:${ipDe(req)}`, 300, 60e3)) return erro(res, 429, 'Muitos acessos. Aguarde um minuto.');
   // link curto da mensagem do grupo: /p/237e62-4 (pagar a parte 4) e /a/237e62 (quem já pagou)
   { const mc = p.match(/^\/(p|a)\/([0-9a-f]{6})(?:-(\d{1,2}))?$/);
     if (M === 'GET' && mc) {
+      // proteção contra quem fica chutando códigos: 40 links por 10 min por IP; 15 códigos inexistentes em 1h bloqueiam por 6h
+      const ipL = ipDe(req);
+      if ((bloqueadoAte.get(ipL) || 0) > Date.now() || contar(`link:${ipL}`, 40, 600e3)) { res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '3600' }); return res.end('Muitos acessos. Tente mais tarde.'); }
       const linhas = await db.all("SELECT id FROM reservas WHERE id LIKE $1 AND partes IS NOT NULL ORDER BY criado DESC", [`${mc[2]}%`]);
       const id = linhas[0] && linhas[0].id;
+      if (!id && contar(`linkerro:${ipL}`, 15, 3600e3)) { bloqueadoAte.set(ipL, Date.now() + 6 * 3600e3); console.warn('[seguranca] IP bloqueado por chutar links curtos'); }
       const destino = !id ? '/' : mc[1] === 'a' ? `/acompanhar/${id}` : `/parte/${id}/${mc[3] || 0}`;
       res.writeHead(302, { Location: destino, 'Cache-Control': 'no-store' }); return res.end();
     } }
