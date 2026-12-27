@@ -753,7 +753,8 @@ const inicioDe = (r) => Date.parse(`${r.data}T${r.tipo === 'evento' || !r.inicio
 // gera o PIX de uma reserva do painel e grava na reserva (o pagamento confirma sozinho pelo webhook)
 async function gerarPixPainel(r, valor) {
   // PIX de bloqueio que virou cobrança (jogo já marcado/acontecendo): vale 7 dias para a galera pagar com calma
-  const ate = r.deBloqueio ? Date.now() + 7 * 864e5 : Math.min(Date.now() + 7 * 864e5, Math.max(Date.now() + 3600e3, Date.parse(`${r.data}T23:59:00-04:00`)));
+  // todo PIX gerado pelo painel vale 7 dias (antes vencia às 23h59 do dia do jogo e a galera que pagava depois não conseguia)
+  const ate = Date.now() + 7 * 864e5;
   const onde = r.tipo === 'evento' ? (r.espaco === 'quiosque' ? 'Quiosque' : 'Arena Completa') : `quadra ${r.inicio || ''}`;
   const pix = await mp.criarPix({ reservaId: r.id, valor, descricao: `Arena Kanoa - ${onde} ${r.data.slice(8)}/${r.data.slice(5, 7)}`, nome: r.resp,
     email: process.env.PIX_EMAIL_PADRAO || 'reservas@arenakanoa.com.br', expiraEm: new Date(ate), notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined });
@@ -1819,8 +1820,9 @@ async function rotear(req, res) {
           return send(res, 200, { ok: true, links: partes.map((x, i) => ({ nome: x.nome, pessoas: x.pessoas, valor: x.valor, dono: x.status === 'isento', link: `${BASE_PUB}/parte/${r.id}/${i}` })), mensagemGrupo: textoGrupo(r, partes), acompanhar: `${BASE_PUB}/acompanhar/${r.id}` });
         }
         const falta = L.round2(Number(r.valor));
+        const novo = !!r.mp_payment_id;
         await gerarPixPainel(r, falta);
-        await registrar(r.id, eu, `gerou o PIX de ${reais(falta)}`);
+        await registrar(r.id, eu, `${novo ? 'gerou um PIX novo' : 'gerou o PIX'} de ${reais(falta)} (vale 7 dias)`);
         return send(res, 200, { ok: true, link: `${BASE_PUB}/pagar/${r.id}`, valor: falta });
       }
       else if (b.acao === 'editar') {

@@ -865,6 +865,7 @@ function itemReserva(r) {
   if (r.tipo === 'fixo' && r.status !== 'cancelada') acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}">👥 Quem joga</button>`);
   else if (r.tipo === 'quadra' && ['confirmada', 'pendente'].includes(r.status)) acoes.push(`<button class="b" data-qj="${r.grupo || r.id}" data-qjn="${esc(r.resp || '')}" data-qji="${esc(r.partes ? '' : (r.resp || ''))}" data-qjavulsa="1">👥 Quem jogou</button>`);
   if (r.status === 'pendente' && r.tipo !== 'bloqueio' && ['manual', 'receber'].includes(r.cobranca) && !r.mp_payment_id) acoes.push(`<button class="b pri" data-gerapix="${r.id}">💳 Gerar PIX agora</button>`);
+  else if (r.status === 'pendente' && r.tipo !== 'bloqueio' && r.mp_payment_id && !r.partes) acoes.push(`<button class="b" data-gerapix="${r.id}" data-novo="1">🔄 Gerar PIX novo</button>`);
   if (r.tipo === 'quadra' && r.status === 'pendente' && r.inicio && !(() => { try { return JSON.parse(r.partes || '[]') || []; } catch { return []; } })().some((x) => x.status === 'pago')) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
   if (r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada') acoes.push(`<button class="b pri" data-pre="${r.id}">✅ Confirmar reserva</button>`);
   else if (r.tipo === 'bloqueio' && !r.manut && r.espaco !== 'tudo' && r.status === 'confirmada' && r.inicio) acoes.push(`<button class="b pri" data-cobrar="${r.id}">💰 Gerar PIX da galera</button>`);
