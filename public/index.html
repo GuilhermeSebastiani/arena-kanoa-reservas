@@ -418,6 +418,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 .fx-add{width:100%;border:2px dashed #CDB994;background:transparent;border-radius:14px;padding:12px;font:800 15px var(--body);color:var(--ink);cursor:pointer;margin-bottom:10px}
 .fx-leg{font-size:12px;color:var(--muted);margin:2px 0 10px}
 
+.cal button.pergunta{outline:3px solid #F46A18;outline-offset:1px}.lk{background:none;border:0;color:#7A3306;text-decoration:underline;font:600 14px var(--body);padding:0;cursor:pointer}
 .cal button.seg{background:#FFF1E6;border-color:#F46A18}.cal .tag.fogo{background:#F46A18;color:#fff;border-radius:6px;padding:1px 3px;font:900 7px/1.3 var(--body);white-space:nowrap}@media (min-width:500px){.cal .tag.fogo{font-size:9px}}
 .dica-2dia{margin:10px 2px 0;padding:10px 12px;border-radius:12px;background:#FFF1E6;border:1px dashed #F46A18;color:#7A3306;font:500 14px/1.4 var(--body)}
 .card-2dia{margin:14px 0;padding:14px;border-radius:14px;background:#FFF1E6;border:2px solid #F46A18;text-align:left}.card-2dia b.v{color:#C2410C;font-size:20px}
@@ -780,6 +781,12 @@ function renderCal() {
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
     else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); if (d.ocup > 0) { b.innerHTML += `<span class="oc" style="height:${Math.max(8, Math.round(d.ocup * 100))}%"></span>`; b.title = `${Math.round(d.ocup * 100)}% dos horários de quadra ocupados`; } b.onclick = () => escolherDia(d.data); }
     else { const pr = st.tipo === 'evento' && d.promo && (!st.espacoPref || st.espacoPref === d.promo.espaco); b.className = 'livre' + (pr ? ' promo' : '') + (d.data === st.data ? ' sel' : ''); if (pr) b.innerHTML = `${n}<span class="tag promo">PROMO</span>`; b.onclick = () => escolherDia(d.data); }
+    const dp = usaDupla() && st.duplas && st.duplas[d.data];
+    if (dp && !b.disabled) {
+      const v2 = dp.valores[d.data];
+      if (st.extra === d.data) { b.className = 'livre sel'; b.innerHTML = `${n}<span class="tag fogo">2º dia</span>`; }
+      else { b.classList.add('seg'); if (st.perguntaExtra === d.data) b.classList.add('pergunta'); b.innerHTML = `${n}<span class="tag fogo">🔥 +R$${(dp.valor - precoBase()).toLocaleString('pt-BR')}</span>`; }
+    }
     const sg = st.segundo && st.tipo === 'evento' && st.segundo.dias.find((x) => x.data === d.data);
     if (sg && !b.disabled) { b.classList.add('seg'); b.innerHTML = `${n}<span class="tag fogo">🔥 R$${sg.valor.toLocaleString('pt-BR')}</span>`; b.title = `2º dia por ${reais0(sg.valor)}`; }
     else if (st.segundo && st.tipo === 'evento' && d.data === st.segundo.dataOrigem) { b.innerHTML = `${n}<span class="tag">Sua festa</span>`; }
@@ -792,12 +799,30 @@ function renderCal() {
     const v = st.tipo === 'evento' && !st.segundo && st.data && st.espacoPref !== 'quiosque' ? vizinhosLivres(st.data) : [];
     dk.hidden = !v.length && !st.segundo;
     if (st.segundo) dk.innerHTML = `🔥 <b>2º dia da sua festa (${nomeDiaArt(st.segundo.dataOrigem)})</b>` + st.segundo.dias.map((x) => { const nm = nomeDiaArt(x.data); return `<div style="margin-top:6px">• ${nm[0].toUpperCase() + nm.slice(1)} sai por <b>${reais0(x.valor)}</b>${x.troca ? `<br><small>É feriado/fim de semana: ele fica com o preço cheio (${reais0(x.cheio)}) e o seu dia cai para ${reais0(x.descOrigem)}. Você paga só a diferença: ${reais0(x.cheio)} + ${reais0(x.descOrigem)} − ${reais0(x.cheioOrigem)} = ${reais0(x.valor)}.</small>` : ''}</div>`; }).join('');
-    else if (v.length) dk.innerHTML = `🔥 <b>Dá para emendar ${v.map(nomeDiaArt).join(' ou ')}!</b><br>Depois de reservar, o 2º dia sai com desconto: <b>${reais0(st.cfg.segundoDia.semana)}</b> em dia de semana e <b>${reais0(st.cfg.segundoDia.fimDeSemana)}</b> no fim de semana ou feriado.`;
+    else if (usaDupla() && st.data && st.extra && st.duplas && st.duplas[st.extra]) {
+      const dp = st.duplas[st.extra]; const [d1, d2] = dp.datas;
+      dk.hidden = false;
+      dk.innerHTML = `✅ <b>Festa de 2 dias</b>` + dp.datas.map((x) => { const nm = nomeDiaArt(x); return `<div style="margin-top:4px">• ${nm[0].toUpperCase() + nm.slice(1)}: <b>${reais0(dp.valores[x])}</b>${dp.valores[x] < (x === st.data ? dp.cheio - dp.valores[st.extra] : 0) ? '' : ''}</div>`; }).join('') +
+        `<div style="margin-top:6px">Total: <b>${reais0(dp.valor)}</b> <s style="opacity:.6">${reais0(dp.cheio)}</s></div><button type="button" class="lk" style="margin-top:6px" onclick="tiraExtra()">✕ Tirar o 2º dia</button>`;
+    } else if (usaDupla() && st.data && st.perguntaExtra && st.duplas && st.duplas[st.perguntaExtra]) {
+      const x = st.perguntaExtra, dp = st.duplas[x], nm = nomeDiaArt(x), mais = dp.valor - precoBase();
+      dk.hidden = false;
+      dk.innerHTML = `<b>E ${nm}?</b><button type="button" class="btn" style="margin-top:8px;width:100%" onclick="addExtra()">🔥 Adicionar como 2º dia · +${reais0(mais)}</button><button type="button" class="btn sec" style="margin-top:8px;width:100%" onclick="trocaPrincipal()">Trocar a festa para ${nm}</button>` +
+        (dp.valores[st.data] < (st.dia.eventos.find((e) => e.espaco === 'arena') || {}).valor ? `<small style="display:block;margin-top:8px">${nm[0].toUpperCase() + nm.slice(1)} é feriado/fim de semana: ele fica com o preço cheio (${reais0(dp.valores[x])}) e ${nomeDiaArt(st.data)} cai para ${reais0(dp.valores[st.data])}.</small>` : '');
+    } else if (usaDupla() && st.data && st.duplas && Object.keys(st.duplas).length) {
+      const ks = Object.keys(st.duplas).sort(); dk.hidden = false;
+      dk.innerHTML = `🔥 <b>Quer emendar mais um dia?</b> Toque ${ks.length > 1 ? 'num dos dias com o foguinho' : 'no dia com o foguinho'}: o 2º dia sai por ${ks.map((x) => `<b>+${reais0(st.duplas[x].valor - precoBase())}</b> (${nomeDiaArt(x)})`).join(' ou ')}.`;
+    } else if (v.length && !usaDupla()) dk.innerHTML = `🔥 <b>Dá para emendar ${v.map(nomeDiaArt).join(' ou ')}!</b><br>O 2º dia da Arena Completa sai com desconto: <b>${reais0(st.cfg.segundoDia.semana)}</b> em dia de semana e <b>${reais0(st.cfg.segundoDia.fimDeSemana)}</b> no fim de semana ou feriado.`;
+    else dk.hidden = true;
   }
   fundoCal();
 }
 
-async function escolherDia(data) {
+const precoBase = () => { const e = st.dia && st.dia.eventos.find((y) => y.espaco === 'arena'); return e ? (e.valorDia ?? e.valor) : 0; };
+const usaDupla = () => st.tipo === 'evento' && !st.segundo && st.espacoPref === 'arena';
+async function escolherDia(data, forcar) {
+  if (!forcar && usaDupla() && st.data && st.duplas && st.duplas[data]) { st.perguntaExtra = data === st.extra ? null : data; if (data === st.extra) return; renderCal(); $('#dica-2dia').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  st.extra = null; st.perguntaExtra = null; st.duplas = null;
   st.data = data; st.inicio = null; st.espaco = null;
   renderCal();
   await carregarDia();
@@ -806,6 +831,11 @@ async function escolherDia(data) {
     st.quadras = st.filtro.quadras; st.inicio = st.filtro.inicio; st.dur = (h2 * 60 + m2) - (h1 * 60 + m1); st.durAtalho = null; renderDia(); checaEsporte('tempo');
   }
   if (st.tipo === 'evento' && st.espacoPref && st.dia && st.dia.eventos.some((e) => e.espaco === st.espacoPref && e.livre)) { st.espaco = st.espacoPref; renderDia(); }
+  if (usaDupla() && st.dia && st.dia.eventos.some((e) => e.espaco === 'arena' && e.livre && !e.promo)) {
+    const alvo = data; const ds = {};
+    await Promise.all(vizinhosLivres(data).map(async (v) => { try { const r = await api(`/api/dupla?a=${data}&b=${v}`); if (r.livre) ds[v] = r; } catch {} }));
+    if (st.data === alvo) { st.duplas = ds; renderCal(); }
+  }
   (st.tipo === 'quadra' ? $('#bloco-quadra') : $('#bloco-evento')).scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -837,14 +867,14 @@ function renderDia() {
       return `<div class="esp" role="button" tabindex="${e.livre ? 0 : -1}" data-esp="${e.espaco}" aria-pressed="${e.espaco===st.espaco}" aria-disabled="${!e.livre}">
         <div class="linha">
           <div><div class="nome"><b>${info.nome}</b><button type="button" class="foto-btn" data-ver="${e.espaco}" aria-label="Ver fotos: ${info.nome}">${ICONE_FOTO}</button></div><small>${sub}</small></div>
-          <div class="preco">${e.segundo ? `<small>🔥 2º dia · <s>${brl(e.segundo.cheio)}</s></small>` : ''}${e.promo && e.promo.valorDe ? `<small><s>${brl(e.promo.valorDe)}</s></small>` : ''}${brl(e.valor)}${e.sinal < e.valor ? `<small>sinal de ${brl(e.sinal)} no PIX</small>` : ''}</div>
+          <div class="preco">${e.dupla ? `<small>🔥 2 dias · <s>${brl(e.dupla.cheio)}</s></small>` : ''}${e.segundo ? `<small>🔥 2º dia · <s>${brl(e.segundo.cheio)}</s></small>` : ''}${e.promo && e.promo.valorDe ? `<small><s>${brl(e.promo.valorDe)}</s></small>` : ''}${brl(e.valor)}${e.sinal < e.valor ? `<small>sinal de ${brl(e.sinal)} no PIX</small>` : ''}</div>
         </div>
         ${e.promo ? `<div class="promo-box"><div class="pt">🎉 ${escH(e.promo.titulo)}</div>${escH(e.promo.descricao || '')}<br><b>Reserva os dias ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')} juntos.</b></div>` : ''}
         <div class="det">${info.det}${e.sinal < e.valor ? `<p class="sinal-info">Para garantir a data você paga <b>${Math.round(e.sinal / e.valor * 100)}% de sinal</b> no PIX e o restante no dia. Como a data fica reservada só para você, o sinal não é devolvido em caso de cancelamento.</p>` : ''}<button type="button" class="ver" data-ver="${e.espaco}">${ICONE_FOTO} ${e.espaco === 'arena' ? 'Ver a Arena de cima e as fotos' : 'Ver fotos do quiosque'}</button></div>
       </div>`;
     }).join('');
     document.querySelectorAll('.esp').forEach((el) => {
-      const escolher = () => { if (el.getAttribute('aria-disabled') === 'true') return; st.espaco = el.dataset.esp; st.espacoPref = st.espaco; subEsp(); renderDia(); renderCal(); };
+      const escolher = () => { if (el.getAttribute('aria-disabled') === 'true') return; if (el.dataset.esp !== 'arena' && st.extra) tiraExtra(); st.espaco = el.dataset.esp; st.espacoPref = st.espaco; subEsp(); renderDia(); renderCal(); };
       el.onclick = escolher;
       el.onkeydown = (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); escolher(); } };
     });
@@ -1085,6 +1115,7 @@ document.querySelectorAll('#sub-quadra button').forEach((b) => b.onclick = () =>
   if (modoFixo()) $('#bloco-fixo').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 document.querySelectorAll('#sub-esp button').forEach((b) => b.onclick = () => {
+  if (st.extra) tiraExtra(); st.duplas = null; st.perguntaExtra = null;
   st.espacoPref = b.dataset.pre;
   // se já tem dia escolhido e o espaço está livre nele, marca; senão, limpa o dia
   if (st.data && st.dia) {
@@ -1249,7 +1280,7 @@ function atualizaBarra() {
     $('#barra-txt').innerHTML = `<b>${brl(preco(st.quadras, st.dur))} · ${fmtDur(st.dur)}</b>${qs.length ? nomeQuadras(qs) : ''} · ${d}/${m} · ${hh(st.inicio)} às ${hh(somaMin(st.inicio, st.dur))}`;
   } else {
     const e = st.dia.eventos.find((x) => x.espaco === st.espaco);
-    $('#barra-txt').innerHTML = `<b>${brl(e.valor)}</b>${st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${d}/${m}`;
+    $('#barra-txt').innerHTML = `<b>${brl(e.valor)}</b>${st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque'} · ${e.dupla ? e.dupla.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ') : `${d}/${m}`}`;
   }
 }
 function faltaEsporte() {
@@ -1276,7 +1307,7 @@ function linhasResumo() {
   const nome = st.espaco === 'arena' ? 'Arena Completa' : 'Quiosque';
   const sinal = e.sinal < e.valor;
   const escolha = sinal ? `<div class="pagto"><button type="button" data-pg="sinal" aria-pressed="${!st.pagarTotal}">Só o sinal<b>${brl(e.sinal)}</b><small>restante no dia</small></button><button type="button" data-pg="total" aria-pressed="${!!st.pagarTotal}">Pagar tudo<b>${brl(e.valor)}</b><small>já fica quitado</small></button></div>` : '';
-  const quando = e.promo ? `<div><b>${escH(e.promo.titulo)}: ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')}</b></div>` : `<div><b>${fmtData(st.data)}</b></div>`;
+  const quando = e.dupla ? `<div><b>${e.dupla.datas.map((x) => `${fmtData(x)} · ${brl(e.dupla.valores[x])}`).join('<br>')}</b></div>` : e.promo ? `<div><b>${escH(e.promo.titulo)}: ${e.promo.datas.map((x) => x.slice(8) + '/' + x.slice(5, 7)).join(' e ')}</b></div>` : `<div><b>${fmtData(st.data)}</b></div>`;
   const total = sinal && st.pagarTotal;
   return { html: `${quando}<div>Evento · ${nome}</div><div class="total">${brl(e.valor)}</div>${escolha}${sinal ? (total ? `<div class="nota">Você paga o valor total agora e o evento já fica quitado.</div>` : `<div class="nota">Agora você paga o sinal de <b>${brl(e.sinal)}</b> para garantir a data. O restante (${brl(e.valor - e.sinal)}) é pago até o dia do evento: 24 horas antes, a gente te manda o link do PIX.</div>`) + `<div class="nota nota-sinal">Como a data fica reservada só para você, o ${total ? 'valor' : 'sinal'} não é devolvido em caso de cancelamento.</div>` : ''}`, pix: total ? e.valor : e.sinal };
 }
@@ -1419,7 +1450,7 @@ $('#btn-pix').onclick = async () => {
   const body = { tipo: st.tipo, data: st.data, nome: $('#nome').value.trim(), telefone: $('#tel').value.trim(), email: '' };
   if (modoFixo()) Object.assign(body, { tipo: 'fixo', mes: st.fx.mes, itens: st.fx.itens }, dvAtivo() && dvPagadores().length > 1 ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
   else if (st.tipo === 'quadra') Object.assign(body, { esporte: st.esporte, confirmaEsporte: !!st.esOk, dur: st.dur, quadras: st.quadras, inicio: st.inicio, quadra: st.quadras === 1 ? (quadrasPrevistas()[0] || null) : null }, dvAtivo() && dvPagadores().length > 1 ? { dividir: { jogadores: Number($('#dv-n').value) || 0, partes: dvPagadores() } } : {});
-  else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim(), pagarTotal: !!st.pagarTotal }, st.segundo && st.espaco === 'arena' && st.segundo.dias.some((x) => x.data === st.data) ? { segundoDe: st.segundo.de } : {});
+  else Object.assign(body, { espaco: st.espaco, obs: $('#obs').value.trim(), pagarTotal: !!st.pagarTotal }, st.segundo && st.espaco === 'arena' && st.segundo.dias.some((x) => x.data === st.data) ? { segundoDe: st.segundo.de } : st.extra && st.espaco === 'arena' ? { dataExtra: st.extra } : {});
   if (faltaEsporte()) { err.textContent = 'Escolha o esporte que vocês vão jogar.'; err.hidden = false; return; }
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }
   if (body.telefone.replace(/\D/g,'').length < 10) { err.textContent = 'Informe um telefone com DDD.'; err.hidden = false; return; }
@@ -1465,6 +1496,20 @@ async function cartaoSegundo(r, el) {
     sg.dias.map((x) => { const nm = nomeDiaArt(x.data); return `<a class="btn" style="margin-top:10px;display:block;text-align:center;text-decoration:none" href="/?segundo=${r.id}&data=${x.data}">Reservar ${nm} por ${reais0(x.valor).replace(" ", "&nbsp;")}</a>`; }).join('') +
     `<small style="display:block;margin-top:8px;color:#7A3306">O desconto vale enquanto o dia estiver livre.</small></div>`;
 }
+// 2 dias: adiciona, troca ou tira o dia colado
+async function addExtra() {
+  const x = st.perguntaExtra; if (!x || !st.duplas[x]) return;
+  st.extra = x; st.perguntaExtra = null; st.espaco = 'arena';
+  const e = st.dia.eventos.find((y) => y.espaco === 'arena'); const dp = st.duplas[x];
+  if (e) { e.valorDia = e.valorDia ?? e.valor; e.sinalDia = e.sinalDia ?? e.sinal; e.valor = dp.valor; e.sinal = dp.sinal; e.dupla = dp; }
+  renderCal(); renderDia();
+}
+function tiraExtra() {
+  const e = st.dia && st.dia.eventos.find((y) => y.espaco === 'arena');
+  if (e && e.dupla) { e.valor = e.valorDia; e.sinal = e.sinalDia; delete e.dupla; }
+  st.extra = null; renderCal(); renderDia();
+}
+function trocaPrincipal() { const x = st.perguntaExtra; st.perguntaExtra = null; escolherDia(x, true); }
 function mostrarPix(r) {
   st.reserva = r;
   ['#passo-escolha', '#passo-ok', '#passo-expirou'].forEach((s) => $(s).hidden = true);

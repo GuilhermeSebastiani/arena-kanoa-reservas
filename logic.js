@@ -87,6 +87,15 @@ function precoSegundoDia(cfg, a, b) {
   return { valor: round2(fb + desc(a) - fa), troca: true, cheioA: fa, cheioB: fb, descA: desc(a) };
 }
 
+// pacote de 2 dias colados (Arena Completa): o dia mais caro cheio, o outro com o desconto do 2º dia
+function precoDupla(cfg, a, b) {
+  const sd = cfg.segundoDia || { semana: 500, fimDeSemana: 700 };
+  const desc = (d) => Number(ehFimDeSemanaOuFeriado(cfg, d) ? sd.fimDeSemana : sd.semana);
+  const fa = precoEvento(cfg, a, 'arena'), fb = precoEvento(cfg, b, 'arena');
+  const valores = fa >= fb ? { [a]: fa, [b]: desc(b) } : { [a]: desc(a), [b]: fb };
+  return { valores, valor: round2(valores[a] + valores[b]), cheio: round2(fa + fb) };
+}
+
 // valor da hora avulsa na data da reserva (considera reajustes programados)
 function valorHoraEm(cfg, data) {
   let v = Number(cfg.valorHora) || 50;
@@ -367,6 +376,6 @@ function rateio(total, grupos) {
 }
 module.exports = {
   rateio, DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
-  precoEvento, precoSegundoDia, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
+  precoEvento, precoSegundoDia, precoDupla, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
   horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA, promoDoDia, ocupacaoQuadras, regraEsporte, ESPORTES,
 };

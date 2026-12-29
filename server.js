@@ -395,7 +395,7 @@ async function criarPromoSite(c, pr, body, ip) {
     const agora = agoraISO();
     const datas = [...pr.datas].sort();
     const todas = await reservasEntre(datas[0], datas[datas.length - 1]);
-    if (!datas.every((d) => L.eventoDisponivel(c, d, pr.espaco, todas, agora))) throw Object.assign(new Error('Essa promoção não está mais disponível.'), { status: 409 });
+    if (!datas.every((d) => L.eventoDisponivel(c, d, pr.espaco, todas, agora))) throw Object.assign(new Error(pr.dupla ? 'Um dos dois dias acabou de ser reservado. Escolha de novo.' : 'Essa promoção não está mais disponível.'), { status: 409 });
     const grupo = uid();
     const sinal = body.pagarTotal ? pr.valor : L.round2(pr.valor * (Number(c.sinalEventoPct) || 100) / 100);
     const hold = mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin;
@@ -406,13 +406,14 @@ async function criarPromoSite(c, pr, body, ip) {
       notificationUrl: BASE_URL ? `${BASE_URL}/webhooks/mp` : undefined,
     });
     const porDia = L.round2(pr.valor / datas.length);
+    const valorDia = (d) => (pr.valores && pr.valores[d] != null ? pr.valores[d] : porDia);
     for (let i = 0; i < datas.length; i++) {
       const mestre = i === 0;
       await db.run(
         `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, email, valor, valor_pix, status, origem,
           mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num, grupo)
          VALUES ($1,'evento',$2,NULL,NULL,0,$3,$4,$5,NULL,$6,$7,'pendente','site',$8,$9,$10,$11,$12,$13,NULL,$14)`,
-        [mestre ? grupo : uid(), datas[i], pr.espaco, nome, telefone, porDia, mestre ? sinal : 0, pix.id,
+        [mestre ? grupo : uid(), datas[i], pr.espaco, nome, telefone, valorDia(datas[i]), mestre ? sinal : 0, pix.id,
           mestre ? (pix.copia || null) : null, mestre ? (pix.qrBase64 || null) : null, expira, `${pr.titulo}${obs ? ' · ' + obs : ''}`, agora, grupo],
       );
     }
@@ -571,10 +572,19 @@ async function publicaSaldo(evId) {
 }
 
 // ---------- 2º dia emendado (Arena Completa) ----------
+async function duplaValida(c, a, b, agora) {
+  if (![a, b].every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) return null;
+  if (L.addDias(a, 1) !== b && L.addDias(a, -1) !== b) return null;
+  if (L.validaData(c, a) || L.validaData(c, b) || L.promoDoDia(c, a, 'arena') || L.promoDoDia(c, b, 'arena')) return null;
+  const ds = [a, b].sort(); const todas = await reservasEntre(ds[0], ds[1]);
+  if (!ds.every((d) => L.eventoDisponivel(c, d, 'arena', todas, agora))) return null;
+  const p = L.precoDupla(c, a, b);
+  return { ...p, datas: ds, sinal: L.round2(p.valor * (Number(c.sinalEventoPct) || 100) / 100) };
+}
 // só quem tem o link da própria reserva (id) consegue o desconto, e só para o dia colado nela
 async function segundoDiaDe(c, id, agora) {
   const o = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
-  if (!o || o.tipo !== 'evento' || o.espaco !== 'arena' || !['confirmada', 'pendente'].includes(o.status) || o.segundo_de || o.fixo) return null;
+  if (!o || o.tipo !== 'evento' || o.espaco !== 'arena' || !['confirmada', 'pendente'].includes(o.status) || o.segundo_de || o.grupo) return null;
   if (o.status === 'pendente' && o.expira_em && o.expira_em < agora && o.origem === 'site') return null;
   const ja = await db.get("SELECT id FROM reservas WHERE segundo_de = $1 AND status IN ('confirmada','pendente')", [id]);
   if (ja) return null;
@@ -596,6 +606,11 @@ async function criarReservaSite(body, ip) {
   if (body.tipo === 'fixo') return criarFixoSite(body, ip);
   const c = await cfg();
   if (body.tipo === 'evento') { const pr = L.promoDoDia(c, String(body.data || ''), body.espaco === 'quiosque' ? 'quiosque' : 'arena'); if (pr) return criarPromoSite(c, pr, body, ip); }
+  if (body.tipo === 'evento' && body.espaco === 'arena' && body.dataExtra) {
+    const d = await duplaValida(c, String(body.data || ''), String(body.dataExtra), agoraISO());
+    if (!d) throw Object.assign(new Error('Esses dois dias não estão mais livres juntos. Escolha de novo.'), { status: 409 });
+    return criarPromoSite(c, { titulo: 'Arena Completa · 2 dias (2º dia com desconto)', espaco: 'arena', datas: d.datas, valor: d.valor, valores: d.valores, dupla: true }, body, ip);
+  }
   const tipo = body.tipo === 'evento' ? 'evento' : 'quadra';
   const data = String(body.data || '');
   const nome = String(body.nome || '').trim().slice(0, 80);
@@ -1417,6 +1432,10 @@ async function rotear(req, res) {
     if (/^\d{2}:\d{2}$/.test(q.inicio || '') && /^\d{2}:\d{2}$/.test(q.fim || '') && q.fim > q.inicio) filtro = { inicio: q.inicio, fim: q.fim, quadras: Number(q.quadras) === 2 ? 2 : 1 };
     const fer = new Set(c.feriados || []);
     return send(res, 200, { dias: L.resumoMes(c, ano, mes, await reservasEntre(de, ate), agoraISO(), filtro).map((d) => (fer.has(d.data) ? { ...d, feriado: true } : d)) });
+  }
+  if (M === 'GET' && p === '/api/dupla') {
+    const c = await cfg(); const d = await duplaValida(c, String(q.a || ''), String(q.b || ''), agoraISO());
+    return send(res, 200, d ? { livre: true, ...d } : { livre: false });
   }
   { const ms = /^\/api\/segundo-dia\/([\w-]{36})$/.exec(p);
     if (M === 'GET' && ms) {
