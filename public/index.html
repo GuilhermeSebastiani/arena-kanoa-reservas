@@ -419,6 +419,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 .fx-leg{font-size:12px;color:var(--muted);margin:2px 0 10px}
 
 .cal button.pergunta{outline:3px solid #F46A18;outline-offset:1px}.lk{background:none;border:0;color:#7A3306;text-decoration:underline;font:600 14px var(--body);padding:0;cursor:pointer}
+.cal button{position:relative}.cal .fogo-ic{position:absolute;top:1px;right:1px;font-style:normal;font-size:9px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
 .cal button.seg{background:#FFF1E6;border-color:#F46A18}.cal .tag.fogo{background:#F46A18;color:#fff;border-radius:6px;padding:1px 3px;font:900 7px/1.3 var(--body);white-space:nowrap}@media (min-width:500px){.cal .tag.fogo{font-size:9px}}
 .dica-2dia{margin:10px 2px 0;padding:10px 12px;border-radius:12px;background:#FFF1E6;border:1px dashed #F46A18;color:#7A3306;font:500 14px/1.4 var(--body)}
 .card-2dia{margin:14px 0;padding:14px;border-radius:14px;background:#FFF1E6;border:2px solid #F46A18;text-align:left}.card-2dia b.v{color:#C2410C;font-size:20px}
@@ -785,10 +786,10 @@ function renderCal() {
     if (dp && !b.disabled) {
       const v2 = dp.valores[d.data];
       if (st.extra === d.data) { b.className = 'livre sel'; b.innerHTML = `${n}<span class="tag fogo">2º dia</span>`; }
-      else { b.classList.add('seg'); if (st.perguntaExtra === d.data) b.classList.add('pergunta'); b.innerHTML = `${n}<span class="tag fogo">🔥 +R$${(dp.valor - precoBase()).toLocaleString('pt-BR')}</span>`; }
+      else { b.classList.add('seg'); if (st.perguntaExtra === d.data) b.classList.add('pergunta'); b.innerHTML = `<i class="fogo-ic">🔥</i>${n}<span class="tag fogo">+${(dp.valor - precoBase()).toLocaleString('pt-BR')}</span>`; }
     }
     const sg = st.segundo && st.tipo === 'evento' && st.segundo.dias.find((x) => x.data === d.data);
-    if (sg && !b.disabled) { b.classList.add('seg'); b.innerHTML = `${n}<span class="tag fogo">🔥 R$${sg.valor.toLocaleString('pt-BR')}</span>`; b.title = `2º dia por ${reais0(sg.valor)}`; }
+    if (sg && !b.disabled) { b.classList.add('seg'); b.innerHTML = `<i class="fogo-ic">🔥</i>${n}<span class="tag fogo">${sg.valor.toLocaleString('pt-BR')}</span>`; b.title = `2º dia por ${reais0(sg.valor)}`; }
     else if (st.segundo && st.tipo === 'evento' && d.data === st.segundo.dataOrigem) { b.innerHTML = `${n}<span class="tag">Sua festa</span>`; }
     b.setAttribute('aria-label', `${n} de ${MESES[st.mes-1]}${b.className === 'ocup' ? ', reservado' : b.disabled ? ', indisponível' : ''}`);
     cal.appendChild(b);
@@ -798,7 +799,7 @@ function renderCal() {
   if (dk) {
     const v = st.tipo === 'evento' && !st.segundo && st.data && st.espacoPref !== 'quiosque' ? vizinhosLivres(st.data) : [];
     dk.hidden = !v.length && !st.segundo;
-    if (st.segundo) dk.innerHTML = `🔥 <b>2º dia da sua festa (${nomeDiaArt(st.segundo.dataOrigem)})</b>` + st.segundo.dias.map((x) => { const nm = nomeDiaArt(x.data); return `<div style="margin-top:6px">• ${nm[0].toUpperCase() + nm.slice(1)} sai por <b>${reais0(x.valor)}</b>${x.troca ? `<br><small>É feriado/fim de semana: ele fica com o preço cheio (${reais0(x.cheio)}) e o seu dia cai para ${reais0(x.descOrigem)}. Você paga só a diferença: ${reais0(x.cheio)} + ${reais0(x.descOrigem)} − ${reais0(x.cheioOrigem)} = ${reais0(x.valor)}.</small>` : ''}</div>`; }).join('');
+    if (st.segundo) dk.innerHTML = `🔥 <b>2º dia da sua festa (${nomeDiaArt(st.segundo.dataOrigem)})</b>` + st.segundo.dias.map((x) => { const nm = nomeDiaArt(x.data); return `<div style="margin-top:6px">• ${nm[0].toUpperCase() + nm.slice(1)} sai por <b>${reais0(x.valor)}</b>${x.troca ? `<br><small>${((st.dias || []).find((y) => y.data === x.data) || {}).feriado ? 'É feriado' : 'É fim de semana'}: fica com o preço cheio (${reais0(x.cheio)}) e o seu dia cai para ${reais0(x.descOrigem)}. Você paga só a diferença: ${reais0(x.cheio)} + ${reais0(x.descOrigem)} − ${reais0(x.cheioOrigem)} = ${reais0(x.valor)}.</small>` : ''}</div>`; }).join('');
     else if (usaDupla() && st.data && st.extra && st.duplas && st.duplas[st.extra]) {
       const dp = st.duplas[st.extra]; const [d1, d2] = dp.datas;
       dk.hidden = false;
@@ -807,8 +808,8 @@ function renderCal() {
     } else if (usaDupla() && st.data && st.perguntaExtra && st.duplas && st.duplas[st.perguntaExtra]) {
       const x = st.perguntaExtra, dp = st.duplas[x], nm = nomeDiaArt(x), mais = dp.valor - precoBase();
       dk.hidden = false;
-      dk.innerHTML = `<b>E ${nm}?</b><button type="button" class="btn" style="margin-top:8px;width:100%" onclick="addExtra()">🔥 Adicionar como 2º dia · +${reais0(mais)}</button><button type="button" class="btn sec" style="margin-top:8px;width:100%" onclick="trocaPrincipal()">Trocar a festa para ${nm}</button>` +
-        (dp.valores[st.data] < (st.dia.eventos.find((e) => e.espaco === 'arena') || {}).valor ? `<small style="display:block;margin-top:8px">${nm[0].toUpperCase() + nm.slice(1)} é feriado/fim de semana: ele fica com o preço cheio (${reais0(dp.valores[x])}) e ${nomeDiaArt(st.data)} cai para ${reais0(dp.valores[st.data])}.</small>` : '');
+      dk.innerHTML = `<b>E ${nm}?</b><button type="button" class="btn" style="margin-top:8px;width:100%;white-space:nowrap" onclick="addExtra()">🔥 Adicionar 2º dia · +${reais0(mais).replace(' ', '&nbsp;')}</button><button type="button" class="btn sec" style="margin-top:8px;width:100%;white-space:nowrap" onclick="trocaPrincipal()">Trocar a data para ${x.slice(8)}/${x.slice(5, 7)}</button>` +
+        (dp.valores[st.data] < (st.dia.eventos.find((e) => e.espaco === 'arena') || {}).valor ? `<small style="display:block;margin-top:8px">${nm[0].toUpperCase() + nm.slice(1)} é ${((st.dias || []).find((y) => y.data === x) || {}).feriado ? 'feriado' : 'fim de semana'}: fica com o preço cheio (${reais0(dp.valores[x])}) e ${nomeDiaArt(st.data)} cai para ${reais0(dp.valores[st.data])}.</small>` : '');
     } else if (usaDupla() && st.data && st.duplas && Object.keys(st.duplas).length) {
       const ks = Object.keys(st.duplas).sort(); dk.hidden = false;
       dk.innerHTML = `🔥 <b>Quer emendar mais um dia?</b> Toque ${ks.length > 1 ? 'num dos dias com o foguinho' : 'no dia com o foguinho'}: o 2º dia sai por ${ks.map((x) => `<b>+${reais0(st.duplas[x].valor - precoBase())}</b> (${nomeDiaArt(x)})`).join(' ou ')}.`;
@@ -1492,8 +1493,8 @@ async function cartaoSegundo(r, el) {
   if (!r || r.tipo !== 'evento' || r.espaco !== 'arena' || r.saldo || r.parte || r.segundoDe) return;
   let sg; try { sg = await api(`/api/segundo-dia/${r.id}`); } catch { return; }
   if (!sg.dias || !sg.dias.length) return;
-  el.innerHTML = `<div class="card-2dia">🔥 <b>Quer emendar mais um dia na sua festa?</b><div style="margin-top:4px">Só para você, o dia ${sg.dias.length > 1 ? 'de antes ou o de depois saem' : sg.dias[0].data > r.data ? 'seguinte sai' : 'anterior sai'} com desconto:</div>` +
-    sg.dias.map((x) => { const nm = nomeDiaArt(x.data); return `<a class="btn" style="margin-top:10px;display:block;text-align:center;text-decoration:none" href="/?segundo=${r.id}&data=${x.data}">Reservar ${nm} por ${reais0(x.valor).replace(" ", "&nbsp;")}</a>`; }).join('') +
+  el.innerHTML = `<div class="card-2dia">🔥 <b>Quer emendar mais um dia na sua festa?</b><div style="margin-top:4px">Só para você: toque no dia para reservar com desconto.</div>` +
+    sg.dias.map((x) => { const nm = nomeDiaArt(x.data); return `<a class="btn" style="margin-top:10px;display:block;text-align:center;text-decoration:none" href="/?segundo=${r.id}&data=${x.data}">${NOMES_DIA_C[new Date(x.data + 'T12:00:00').getDay()]} ${x.data.slice(8)}/${x.data.slice(5, 7)} · ${reais0(x.valor).replace(' ', '&nbsp;')}</a>`; }).join('') +
     `<small style="display:block;margin-top:8px;color:#7A3306">O desconto vale enquanto o dia estiver livre.</small></div>`;
 }
 // 2 dias: adiciona, troca ou tira o dia colado
