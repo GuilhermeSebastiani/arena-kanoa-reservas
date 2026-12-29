@@ -906,19 +906,18 @@ function quadrasPrevistas() {
 const nomeQuadras = (arr) => arr.length > 1 ? `Quadras ${arr.join(' e ')}` : `Quadra ${arr[0]}`;
 function passou(hora) {
   if (st.data !== st.cfg.hoje) return false;
-  // horário que começou há até 1h ainda aparece livre (dá para a galera pegar mais 1h depois do jogo)
+  // horário que começou há até 30 min ainda dá para reservar (mesma regra do servidor)
   const d = new Date(); const agora = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit', hour12: false });
   const mm = (h) => { const [a, b] = h.split(':').map(Number); return a * 60 + b; };
-  return mm(hora) < mm(agora) - (st.cfg.toleranciaMin ?? 60);
+  return mm(hora) < mm(agora) - (st.cfg.toleranciaMin ?? 30);
 }
 const toMin = (x) => { const [h, m] = x.split(':').map(Number); return h * 60 + m; };
 const valorHoraDia = () => { let v = st.cfg.valorHora; for (const r of (st.cfg.reajustes || [])) if (st.data && st.data >= r.desde) v = r.valorHora; return v; };
 const preco = (q, dur) => Math.round(q * (dur / 60) * valorHoraDia() * 100) / 100;
-// mesmas regras do servidor: cabe no horário de funcionamento e começa pelo menos 15 min depois de agora
+// mesmas regras do servidor: cabe no horário de funcionamento e não começou há mais de 30 min (o que aparece verde dá para reservar)
 function podeComecar(hora) {
   if (toMin(hora) + st.dur > toMin(st.cfg.fecha)) return false;
-  if (st.data === st.cfg.hoje) { const t = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit', hour12: false }); if (toMin(hora) <= toMin(t) + 15) return false; }
-  return true;
+  return !passou(hora);
 }
 function cabe(hora, c) {
   if (!podeComecar(hora)) return false;

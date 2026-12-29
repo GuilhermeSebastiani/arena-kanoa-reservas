@@ -1416,7 +1416,7 @@ async function rotear(req, res) {
     const c = await cfg();
     return send(res, 200, {
       valorHora: c.valorHora, reajustes: c.reajustes || [], totalQuadras: c.totalQuadras, duracoes: c.duracoes, abre: c.abre, fecha: c.fecha,
-      holdMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin, toleranciaMin: c.toleranciaMin ?? 60, holdQuadraMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : (Number(c.holdQuadraMin) || 5), sinalEventoPct: c.sinalEventoPct, diasAntecedencia: c.diasAntecedencia, diasAntecedenciaQuadra: c.diasAntecedenciaQuadra || 30, valorHoraFixo: c.valorHoraFixo || 50, mesesFixo: L.mesesFixo(c), fixoDesde: c.fixoDesde, hoje: L.agoraLocal().data,
+      holdMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin, toleranciaMin: c.toleranciaMin ?? 30, holdQuadraMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : (Number(c.holdQuadraMin) || 5), sinalEventoPct: c.sinalEventoPct, diasAntecedencia: c.diasAntecedencia, diasAntecedenciaQuadra: c.diasAntecedenciaQuadra || 30, valorHoraFixo: c.valorHoraFixo || 50, mesesFixo: L.mesesFixo(c), fixoDesde: c.fixoDesde, hoje: L.agoraLocal().data,
       segundoDia: c.segundoDia || { semana: 500, fimDeSemana: 700 },
       modoTeste: mp.modoTeste(),
       modo: mp.modo(),
