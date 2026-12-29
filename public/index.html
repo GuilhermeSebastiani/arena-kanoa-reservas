@@ -820,7 +820,14 @@ function renderCal() {
 }
 
 const precoBase = () => { const e = st.dia && st.dia.eventos.find((y) => y.espaco === 'arena'); return e ? (e.valorDia ?? e.valor) : 0; };
-const usaDupla = () => st.tipo === 'evento' && !st.segundo && st.espacoPref === 'arena';
+const usaDupla = () => st.tipo === 'evento' && !st.segundo && st.espacoPref !== 'quiosque' && st.espaco !== 'quiosque';
+// busca o preço do 2º dia para os dias colados no dia escolhido (só Arena Completa)
+async function carregaDuplas() {
+  if (!usaDupla() || !st.data || !st.dia || !st.dia.eventos.some((e) => e.espaco === 'arena' && e.livre && !e.promo)) { st.duplas = null; renderCal(); return; }
+  const alvo = st.data; const ds = {};
+  await Promise.all(vizinhosLivres(alvo).map(async (v) => { try { const r = await api(`/api/dupla?a=${alvo}&b=${v}`); if (r.livre) ds[v] = r; } catch {} }));
+  if (st.data === alvo) { st.duplas = ds; renderCal(); }
+}
 async function escolherDia(data, forcar) {
   if (!forcar && usaDupla() && st.data && st.duplas && st.duplas[data]) { st.perguntaExtra = data === st.extra ? null : data; if (data === st.extra) return; renderCal(); $('#dica-2dia').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   st.extra = null; st.perguntaExtra = null; st.duplas = null;
@@ -832,11 +839,7 @@ async function escolherDia(data, forcar) {
     st.quadras = st.filtro.quadras; st.inicio = st.filtro.inicio; st.dur = (h2 * 60 + m2) - (h1 * 60 + m1); st.durAtalho = null; renderDia(); checaEsporte('tempo');
   }
   if (st.tipo === 'evento' && st.espacoPref && st.dia && st.dia.eventos.some((e) => e.espaco === st.espacoPref && e.livre)) { st.espaco = st.espacoPref; renderDia(); }
-  if (usaDupla() && st.dia && st.dia.eventos.some((e) => e.espaco === 'arena' && e.livre && !e.promo)) {
-    const alvo = data; const ds = {};
-    await Promise.all(vizinhosLivres(data).map(async (v) => { try { const r = await api(`/api/dupla?a=${data}&b=${v}`); if (r.livre) ds[v] = r; } catch {} }));
-    if (st.data === alvo) { st.duplas = ds; renderCal(); }
-  }
+  if (st.tipo === 'evento') carregaDuplas();
   (st.tipo === 'quadra' ? $('#bloco-quadra') : $('#bloco-evento')).scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -875,7 +878,7 @@ function renderDia() {
       </div>`;
     }).join('');
     document.querySelectorAll('.esp').forEach((el) => {
-      const escolher = () => { if (el.getAttribute('aria-disabled') === 'true') return; if (el.dataset.esp !== 'arena' && st.extra) tiraExtra(); st.espaco = el.dataset.esp; st.espacoPref = st.espaco; subEsp(); renderDia(); renderCal(); };
+      const escolher = () => { if (el.getAttribute('aria-disabled') === 'true') return; if (el.dataset.esp !== 'arena' && st.extra) tiraExtra(); st.espaco = el.dataset.esp; st.espacoPref = st.espaco; subEsp(); renderDia(); renderCal(); if (!st.duplas || st.espaco === 'quiosque') carregaDuplas(); };
       el.onclick = escolher;
       el.onkeydown = (ev) => { if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); escolher(); } };
     });
@@ -1123,7 +1126,7 @@ document.querySelectorAll('#sub-esp button').forEach((b) => b.onclick = () => {
     const e = st.dia.eventos.find((x) => x.espaco === st.espacoPref);
     if (e && e.livre) st.espaco = st.espacoPref; else { st.espaco = null; st.data = null; st.dia = null; }
   }
-  subEsp(); renderCal(); renderDia(); fundoCal();
+  subEsp(); renderCal(); renderDia(); fundoCal(); carregaDuplas();
 });
 
 // foto de fundo do calendário: quadras (aba Quadra), logo (aba Evento), e a foto do espaço escolhido
