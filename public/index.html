@@ -731,7 +731,11 @@ async function carregarMes() {
 }
 
 const NOMES_DIA_C = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const VALOR_2DIA = 500; // prévia: valor do 2º dia emendado na Arena Completa
+// prévia: 2º dia emendado na Arena Completa. O dia mais caro fica cheio; o outro sai com desconto (R$ 500 dia de semana, R$ 700 fim de semana/feriado)
+const SEG = { cheio: { semana: 1000, fds: 1621 }, desc: { semana: 500, fds: 700 } };
+function tipoDia(x) { const d = (st.dias || []).find((y) => y.data === x); const w = new Date(x + 'T12:00:00').getDay(); return (d && d.feriado) || w === 0 || w === 6 ? 'fds' : 'semana'; }
+function preco2dia(a, b) { const fa = SEG.cheio[tipoDia(a)], fb = SEG.cheio[tipoDia(b)]; return fa >= fb ? { v: SEG.desc[tipoDia(b)], troca: false } : { v: fb + SEG.desc[tipoDia(a)] - fa, troca: true, fa, fb, da: SEG.desc[tipoDia(a)] }; }
+const reais0 = (n) => 'R$ ' + n.toLocaleString('pt-BR');
 function somaDia(data, n) { const x = new Date(`${data}T12:00:00`); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
 function nomeDiaArt(x) { const w = new Date(x + 'T12:00:00').getDay(); return `${w === 0 || w === 6 ? 'o' : 'a'} ${NOMES_DIA_C[w]} ${x.slice(8)}/${x.slice(5, 7)}`; }
 function vizinhosLivres(data) { return [-1, 1].map((n) => somaDia(data, n)).filter((v) => { const d = (st.dias || []).find((x) => x.data === v); return d && d.aberto && d.arena && v >= st.cfg.hoje; }); }
@@ -764,13 +768,13 @@ function renderCal() {
     else if (!diaLivre(d)) { b.className = 'ocup'; b.disabled = true; b.innerHTML = `${n}<span class="tag">Reservado</span>`; b.title = 'Reservado'; }
     else if (st.tipo === 'quadra') { b.className = 'livre' + (d.data === st.data ? ' sel' : ''); if (d.ocup > 0) { b.innerHTML += `<span class="oc" style="height:${Math.max(8, Math.round(d.ocup * 100))}%"></span>`; b.title = `${Math.round(d.ocup * 100)}% dos horários de quadra ocupados`; } b.onclick = () => escolherDia(d.data); }
     else { const pr = st.tipo === 'evento' && d.promo && (!st.espacoPref || st.espacoPref === d.promo.espaco); b.className = 'livre' + (pr ? ' promo' : '') + (d.data === st.data ? ' sel' : ''); if (pr) b.innerHTML = `${n}<span class="tag promo">PROMO</span>`; b.onclick = () => escolherDia(d.data); }
-    if (st.tipo === 'evento' && st.data && st.espacoPref !== 'quiosque' && !b.disabled && d.data !== st.data && vizinhosLivres(st.data).includes(d.data)) { b.classList.add('seg'); b.innerHTML = `${n}<span class="tag fogo">🔥 R$${VALOR_2DIA}</span>`; b.title = `2º dia por R$ ${VALOR_2DIA}`; }
+    if (st.tipo === 'evento' && st.data && st.espacoPref !== 'quiosque' && !b.disabled && d.data !== st.data && vizinhosLivres(st.data).includes(d.data)) { b.classList.add('seg'); const p2 = preco2dia(st.data, d.data); b.innerHTML = `${n}<span class="tag fogo">🔥 R$${p2.v.toLocaleString('pt-BR')}</span>`; b.title = `2º dia por ${reais0(p2.v)}`; }
     b.setAttribute('aria-label', `${n} de ${MESES[st.mes-1]}${b.className === 'ocup' ? ', reservado' : b.disabled ? ', indisponível' : ''}`);
     cal.appendChild(b);
   }
   if (st.data && !st.dias.some((d) => d.data === st.data && diaLivre(d))) { if (st.data.startsWith(`${st.ano}-${String(st.mes).padStart(2,'0')}`)) { st.data = null; st.dia = null; renderDia(); } }
   const dk = $('#dica-2dia');
-  if (dk) { const v = st.tipo === 'evento' && st.data && st.espacoPref !== 'quiosque' ? vizinhosLivres(st.data) : []; dk.hidden = !v.length; if (v.length) dk.innerHTML = `🔥 <b>Emende ${v.map(nomeDiaArt).join(' ou ')}</b>: o 2º dia da Arena Completa sai por <b>R$ ${VALOR_2DIA}</b>.`; }
+  if (dk) { const v = st.tipo === 'evento' && st.data && st.espacoPref !== 'quiosque' ? vizinhosLivres(st.data) : []; dk.hidden = !v.length; if (v.length) dk.innerHTML = `🔥 <b>Quer emendar mais um dia?</b>` + v.map((x) => { const p = preco2dia(st.data, x); const nm = nomeDiaArt(x); return `<div style="margin-top:6px">• ${nm[0].toUpperCase() + nm.slice(1)} sai por <b>${reais0(p.v)}</b>` + (p.troca ? `<br><small>${tipoDia(x) === 'fds' && (st.dias.find((y) => y.data === x) || {}).feriado ? 'É feriado' : 'É fim de semana'}: ele fica com o preço cheio (${reais0(p.fb)}) e o seu dia ${st.data.slice(8)}/${st.data.slice(5, 7)} cai para ${reais0(p.da)}. Você paga só a diferença: ${reais0(p.fb)} + ${reais0(p.da)} − ${reais0(p.fa)} = ${reais0(p.v)}.</small>` : '') + `</div>`; }).join(''); }
   fundoCal();
 }
 
@@ -1513,7 +1517,7 @@ function mostrarOk(r) {
   renderPartes(r, $('#partes-ok'));
   if (r.partes && r.partes.lista.some((x) => x.status === 'pendente')) { if (!r.parte) $('#passo-ok h3').textContent = 'Quadra reservada!'; clearInterval(poll); poll = setInterval(async () => { try { const n = await api(`/api/reservas/${r.id}`); if (r.parte) n.parte = r.parte; $('#resumo-ok').innerHTML = r.parte ? resumoReserva({ ...n, partes: undefined }) : resumoReserva(n); renderPartes(n, $('#partes-ok'), !!r.parte); if (!n.partes.lista.some((x) => x.status === 'pendente')) { clearInterval(poll); $('#passo-ok h3').textContent = 'Tudo pago! Bom jogo 🎾'; } } catch {} }, 8000); }
   const v2 = r.tipo === 'evento' && r.espaco === 'arena' && !r.saldo ? vizinhosLivres(r.data) : [];
-  $('#ok-2dia').innerHTML = v2.length ? `<div class="card-2dia">🔥 <b>Quer emendar mais um dia?</b><br>${v2.map((x) => `<b>${nomeDiaArt(x)}</b>`).join(' e ').replace(/^<b>(.)/, (m, c) => '<b>' + c.toUpperCase())} ${v2.length > 1 ? 'estão livres' : 'está livre'}. O 2º dia da Arena Completa sai por <b class="v">R$ ${VALOR_2DIA}</b>.<button class="btn" type="button" style="margin-top:10px" onclick="novaReserva()">Reservar o 2º dia</button></div>` : '';
+  $('#ok-2dia').innerHTML = v2.length ? `<div class="card-2dia">🔥 <b>Quer emendar mais um dia?</b>${v2.map((x) => { const p = preco2dia(r.data, x); const nm = nomeDiaArt(x); return `<div style="margin-top:6px">${nm[0].toUpperCase() + nm.slice(1)} está livre e sai por <b class="v">${reais0(p.v)}</b>${p.troca ? `<br><small>(é feriado: ele fica com o preço cheio e o seu dia passa a sair por ${reais0(p.da)})</small>` : ''}</div>`; }).join('')}<button class="btn" type="button" style="margin-top:10px" onclick="novaReserva()">Reservar o 2º dia</button></div>` : '';
   $('#contatos-ok').innerHTML = st.viaLink && r.parte ? '' : contatos(r, true);
   window.scrollTo({ top: 0 });
 }
