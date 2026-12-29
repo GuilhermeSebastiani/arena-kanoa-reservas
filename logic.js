@@ -19,6 +19,8 @@ const DEFAULTS = {
     arena: { semana: 1000, fimDeSemana: 'salarioMinimo' },
     quiosque: { semana: 400, fimDeSemana: 700 },
   },
+  // 2º dia emendado na Arena Completa: o dia mais caro fica cheio e o outro sai por esse valor
+  segundoDia: { semana: 500, fimDeSemana: 700 },
   sinalEventoPct: 20,       // % do valor do evento cobrado no PIX para garantir a data (quadra paga 100%)
   feriados: [
     '2026-11-02', '2026-11-15', '2026-11-20', '2026-12-25',
@@ -74,6 +76,15 @@ function precoEvento(cfg, data, espaco) {
   let v = ehFimDeSemanaOuFeriado(cfg, data) ? tab.fimDeSemana : tab.semana;
   if (v === 'salarioMinimo') v = cfg.salarioMinimo;
   return Number(v);
+}
+
+// preço do 2º dia (B) para quem já reservou o dia A: o mais caro fica cheio, o outro com desconto
+function precoSegundoDia(cfg, a, b) {
+  const sd = cfg.segundoDia || { semana: 500, fimDeSemana: 700 };
+  const desc = (d) => Number(ehFimDeSemanaOuFeriado(cfg, d) ? sd.fimDeSemana : sd.semana);
+  const fa = precoEvento(cfg, a, 'arena'), fb = precoEvento(cfg, b, 'arena');
+  if (fa >= fb) return { valor: round2(desc(b)), troca: false, cheioA: fa, cheioB: fb };
+  return { valor: round2(fb + desc(a) - fa), troca: true, cheioA: fa, cheioB: fb, descA: desc(a) };
 }
 
 // valor da hora avulsa na data da reserva (considera reajustes programados)
@@ -356,6 +367,6 @@ function rateio(total, grupos) {
 }
 module.exports = {
   rateio, DEFAULTS, toMin, toHHMM, round2, agoraLocal, addDias, diaSemana, ehFimDeSemanaOuFeriado,
-  precoEvento, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
+  precoEvento, precoSegundoDia, precoQuadra, valorHoraEm, ativa, ocupacaoDoDia, quadrasLivresNoIntervalo, quadrasLivresLista, escolherQuadras, gradeDoDia, alocar, validaData,
   horariosQuadra, eventoDisponivel, resumoMes, mesesFixo, cotarFixo, DIAS_SEMANA, promoDoDia, ocupacaoQuadras, regraEsporte, ESPORTES,
 };

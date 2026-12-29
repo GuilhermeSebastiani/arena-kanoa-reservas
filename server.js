@@ -162,7 +162,7 @@ function partesPublicas(r) {
 }
 const publica = (r) => ({
   id: r.id, tipo: r.tipo, data: r.data, inicio: r.inicio, fim: r.fim, quadras: r.quadras, quadrasNum: r.quadras_num, espaco: r.espaco,
-  resp: r.resp, esporte: r.esporte || undefined, valor: r.valor, valorPix: r.valor_pix, status: r.status, expiraEm: r.expira_em, pagoEm: r.pago_em, painel: r.origem === 'admin' || undefined,
+  resp: r.resp, esporte: r.esporte || undefined, segundoDe: r.segundo_de || undefined, valor: r.valor, valorPix: r.valor_pix, status: r.status, expiraEm: r.expira_em, pagoEm: r.pago_em, painel: r.origem === 'admin' || undefined,
   copia: r.status === 'pendente' ? r.pix_copia : undefined,
   qr: r.status === 'pendente' ? r.pix_qr : undefined,
   partes: r.partes ? partesPublicas(r) : undefined,
@@ -570,6 +570,27 @@ async function publicaSaldo(evId) {
     expiraEm: s.expira, status: s.status === 'pago' ? 'confirmada' : vencido ? 'expirada' : 'pendente', resp: undefined };
 }
 
+// ---------- 2º dia emendado (Arena Completa) ----------
+// só quem tem o link da própria reserva (id) consegue o desconto, e só para o dia colado nela
+async function segundoDiaDe(c, id, agora) {
+  const o = await db.get('SELECT * FROM reservas WHERE id = $1', [id]);
+  if (!o || o.tipo !== 'evento' || o.espaco !== 'arena' || !['confirmada', 'pendente'].includes(o.status) || o.segundo_de || o.fixo) return null;
+  if (o.status === 'pendente' && o.expira_em && o.expira_em < agora && o.origem === 'site') return null;
+  const ja = await db.get("SELECT id FROM reservas WHERE segundo_de = $1 AND status IN ('confirmada','pendente')", [id]);
+  if (ja) return null;
+  const hoje = L.agoraLocal().data;
+  const dias = [];
+  for (const n of [-1, 1]) {
+    const d = L.addDias(o.data, n);
+    if (d < hoje || L.validaData(c, d) || L.promoDoDia(c, d, 'arena')) continue;
+    const rs = await reservasEntre(d, d);
+    if (!L.eventoDisponivel(c, d, 'arena', rs, agora)) continue;
+    const p = L.precoSegundoDia(c, o.data, d);
+    dias.push({ data: d, valor: p.valor, sinal: L.round2(p.valor * (Number(c.sinalEventoPct) || 100) / 100), troca: p.troca, cheio: p.cheioB, cheioOrigem: p.cheioA, descOrigem: p.descA });
+  }
+  return { origem: o, dias };
+}
+
 // ---------- criação de reserva pelo site ----------
 async function criarReservaSite(body, ip) {
   if (body.tipo === 'fixo') return criarFixoSite(body, ip);
@@ -642,7 +663,14 @@ async function criarReservaSite(body, ip) {
     } else {
       const espaco = body.espaco === 'quiosque' ? 'quiosque' : 'arena';
       if (!L.eventoDisponivel(c, data, espaco, doDia, agora)) throw Object.assign(new Error('Essa data não está mais disponível para evento.'), { status: 409 });
-      const valor = L.precoEvento(c, data, espaco);
+      let valor = L.precoEvento(c, data, espaco);
+      if (espaco === 'arena' && body.segundoDe) {
+        const sd = await segundoDiaDe(c, String(body.segundoDe), agora); const dd = sd && sd.dias.find((x) => x.data === data);
+        if (!dd) throw Object.assign(new Error('O desconto do 2º dia não vale mais para essa data. Fale com a gente.'), { status: 409 });
+        valor = dd.valor; r.segundo_de = sd.origem.id;
+        const [, mo, dO] = sd.origem.data.split('-');
+        r.obs = `🔥 2º dia emendado com a reserva de ${dO}/${mo}${dd.troca ? ` (o dia ${dO}/${mo} já pago cheio; aqui só a diferença)` : ''}${obs ? ` · ${obs}` : ''}`;
+      }
       r = { ...r, espaco, quadras: 0, valor, valor_pix: body.pagarTotal ? valor : L.round2(valor * (Number(c.sinalEventoPct) || 100) / 100) };
     }
 
@@ -669,10 +697,10 @@ async function criarReservaSite(body, ip) {
 
     await db.run(
       `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, email, valor, valor_pix, status, origem,
-        mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num, esporte)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+        mp_payment_id, pix_copia, pix_qr, expira_em, obs, criado, quadras_num, esporte, segundo_de)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
       [r.id, r.tipo, r.data, r.inicio || null, r.fim || null, r.quadras || 0, r.espaco || null, r.resp, r.telefone, r.email || null,
-        r.valor, r.valor_pix, r.status, r.origem, r.mp_payment_id, r.pix_copia || null, r.pix_qr || null, r.expira_em, r.obs || null, r.criado, r.quadras_num || null, r.esporte || null],
+        r.valor, r.valor_pix, r.status, r.origem, r.mp_payment_id, r.pix_copia || null, r.pix_qr || null, r.expira_em, r.obs || null, r.criado, r.quadras_num || null, r.esporte || null, r.segundo_de || null],
     );
     if (r.partes) {
       await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(r.partes), r.id]);
@@ -1374,6 +1402,7 @@ async function rotear(req, res) {
     return send(res, 200, {
       valorHora: c.valorHora, reajustes: c.reajustes || [], totalQuadras: c.totalQuadras, duracoes: c.duracoes, abre: c.abre, fecha: c.fecha,
       holdMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : c.holdMin, toleranciaMin: c.toleranciaMin ?? 60, holdQuadraMin: mp.modo() === 'manual' ? (Number(c.holdManualMin) || 180) : (Number(c.holdQuadraMin) || 5), sinalEventoPct: c.sinalEventoPct, diasAntecedencia: c.diasAntecedencia, diasAntecedenciaQuadra: c.diasAntecedenciaQuadra || 30, valorHoraFixo: c.valorHoraFixo || 50, mesesFixo: L.mesesFixo(c), fixoDesde: c.fixoDesde, hoje: L.agoraLocal().data,
+      segundoDia: c.segundoDia || { semana: 500, fimDeSemana: 700 },
       modoTeste: mp.modoTeste(),
       modo: mp.modo(),
     });
@@ -1389,6 +1418,12 @@ async function rotear(req, res) {
     const fer = new Set(c.feriados || []);
     return send(res, 200, { dias: L.resumoMes(c, ano, mes, await reservasEntre(de, ate), agoraISO(), filtro).map((d) => (fer.has(d.data) ? { ...d, feriado: true } : d)) });
   }
+  { const ms = /^\/api\/segundo-dia\/([\w-]{36})$/.exec(p);
+    if (M === 'GET' && ms) {
+      const c = await cfg(); const sd = await segundoDiaDe(c, ms[1], agoraISO());
+      if (!sd) return send(res, 200, { dias: [] });
+      return send(res, 200, { de: sd.origem.id, dataOrigem: sd.origem.data, nome: sd.origem.resp, dias: sd.dias });
+    } }
   if (M === 'GET' && p === '/api/dia') {
     const c = await cfg();
     const e = L.validaData(c, q.data);
@@ -1409,6 +1444,10 @@ async function rotear(req, res) {
           const todas = await reservasEntre(pr.datas[0], pr.datas[pr.datas.length - 1]);
           const livre = pr.datas.every((d) => L.eventoDisponivel(c, d, esp, todas, agora));
           return { espaco: esp, livre, valor: pr.valor, sinal: L.round2(pr.valor * (Number(c.sinalEventoPct) || 100) / 100), promo: { titulo: pr.titulo, descricao: pr.descricao, datas: pr.datas, valorDe: pr.valorDe || null } };
+        }
+        if (esp === 'arena' && /^[\w-]{36}$/.test(String(q.segundo || ''))) {
+          const sd = await segundoDiaDe(c, q.segundo, agora); const dd = sd && sd.dias.find((x) => x.data === q.data);
+          if (dd) return { espaco: esp, livre: true, valor: dd.valor, sinal: dd.sinal, segundo: { de: sd.origem.data, cheio: dd.cheio, troca: dd.troca, cheioOrigem: dd.cheioOrigem, descOrigem: dd.descOrigem } };
         }
         const valor = L.precoEvento(c, q.data, esp);
         return { espaco: esp, livre: L.eventoDisponivel(c, q.data, esp, rs, agora), valor, sinal: L.round2(valor * (Number(c.sinalEventoPct) || 100) / 100) };
