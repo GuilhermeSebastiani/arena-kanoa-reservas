@@ -673,7 +673,7 @@ async function criarReservaSite(body, ip) {
         const vals = L.rateio(r.valor, ps.map((x) => x.pessoas));
         r.partes = ps.map((x, k) => ({ nome: x.nome, pessoas: x.pessoas, ...(x.nomes ? { nomes: x.nomes } : {}), valor: vals[k], status: 'pendente' }));
         r.valor = L.round2(r.partes.reduce((t, x) => t + x.valor, 0)); r.valor_pix = 0;
-        r.obs = `Dividido entre ${N} jogadores · ${reais(por)} por pessoa`;
+        r.obs = `Dividido entre ${N} jogadores · ${reais(L.round2(r.valor / N))} por pessoa`;
       }
     } else {
       const espaco = body.espaco === 'quiosque' ? 'quiosque' : 'arena';
