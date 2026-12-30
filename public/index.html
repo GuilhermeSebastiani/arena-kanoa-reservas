@@ -418,6 +418,7 @@ footer{padding:25px 16px;text-align:center;color:#8A7B69;font-size:11px;border-t
 .fx-add{width:100%;border:2px dashed #CDB994;background:transparent;border-radius:14px;padding:12px;font:800 15px var(--body);color:var(--ink);cursor:pointer;margin-bottom:10px}
 .fx-leg{font-size:12px;color:var(--muted);margin:2px 0 10px}
 
+.gira{display:inline-block;width:16px;height:16px;border:3px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:gira .8s linear infinite;vertical-align:-3px;margin-right:6px}@keyframes gira{to{transform:rotate(360deg)}}
 .cal button.pergunta{outline:3px solid #F46A18;outline-offset:1px}.lk{background:none;border:0;color:#7A3306;text-decoration:underline;font:600 14px var(--body);padding:0;cursor:pointer}
 .cal button{position:relative}.cal .fogo-ic{position:absolute;top:1px;right:1px;font-style:normal;font-size:9px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
 .cal button.seg{background:#FFF1E6;border-color:#F46A18}.cal .tag.fogo{background:#F46A18;color:#fff;border-radius:6px;padding:1px 3px;font:900 7px/1.3 var(--body);white-space:nowrap}@media (min-width:500px){.cal .tag.fogo{font-size:9px}}
@@ -1457,16 +1458,21 @@ $('#btn-pix').onclick = async () => {
   if (faltaEsporte()) { err.textContent = 'Escolha o esporte que vocês vão jogar.'; err.hidden = false; return; }
   if (body.nome.length < 3) { err.textContent = 'Informe seu nome.'; err.hidden = false; return; }
   if (body.telefone.replace(/\D/g,'').length < 10) { err.textContent = 'Informe um telefone com DDD.'; err.hidden = false; return; }
-  btn.disabled = true; btn.textContent = 'Gerando PIX…';
+  const nPix = body.dividir && Array.isArray(body.dividir.partes) ? body.dividir.partes.length : 1;
+  btn.disabled = true; btn.innerHTML = `<span class="gira"></span> ${nPix > 1 ? `Gerando ${nPix} PIX…` : 'Gerando PIX…'}`;
+  err.hidden = true;
+  const dica = nPix > 4 ? setTimeout(() => { err.style.color = 'var(--muted)'; err.textContent = `Gerando um PIX para cada pessoa, com calma. Pode levar uns ${Math.ceil(nPix / 4) * 5} segundos, não feche a página.`; err.hidden = false; }, 2500) : null;
   try {
     const r = await api('/api/reservas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     guarda.set(r.id);
+    if (dica) clearTimeout(dica); err.hidden = true; err.style.color = '';
     try { localStorage.setItem('ak-nome', JSON.stringify({ id: r.id, nome: body.nome })); } catch {}
     mostrarPix(r);
   } catch (e) {
     if (e.codigo === 'esporte_aviso') { btn.disabled = false; renderResumo(); const sim = await modalAv('⚽', 'Atenção', e.message, [{ txt: 'Sim, quero alugar', cls: 'sim', v: true }, { txt: 'Escolher outro horário', cls: 'nao', v: false }]); if (sim) { st.esOk = `${st.data}|${st.inicio}|${st.dur}|${st.quadras}|${st.esporte}`; $('#btn-pix').click(); } return; }
     if (e.codigo === 'esporte_bloqueado') { btn.disabled = false; renderResumo(); await modalAv('🎾', 'Quadra alugada para beach tennis', e.message, [{ txt: 'Entendi', cls: 'sim', v: 1 }]); return; }
-    err.textContent = e.message; err.hidden = false;
+    if (dica) clearTimeout(dica); err.style.color = '';
+    err.textContent = /load failed|failed to fetch|networkerror|network/i.test(e.message || '') ? 'A internet oscilou enquanto os PIX eram gerados. Espere uns segundos e toque de novo: se a reserva já tiver sido feita, ela aparece para você.' : e.message; err.hidden = false;
     btn.disabled = false; renderResumo();
     if (modoFixo()) { cotar(); return; }
     if (/ocupad|disponível/.test(e.message)) { st.inicio = null; st.espaco = null; await carregarMes(); await carregarDia(); }
