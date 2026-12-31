@@ -810,7 +810,8 @@ async function gerarPixPainel(r, valor) {
 const quitada = (x) => x && (x.status === 'pago' || x.status === 'isento');
 const lerPartes = (r) => { try { const a = JSON.parse(r.partes || 'null'); return Array.isArray(a) ? a : null; } catch { return null; } };
 // valor com um caractere invisível entre os dígitos: o WhatsApp/iPhone não deixa ele verde clicável
-const semLink = (t) => String(t).replace(/(\d)(?=[\d,.])/g, '$1\u2060');
+// sem link no WhatsApp/iPhone: cifrão largo (R＄) não vira dinheiro e o \u2060 entre os dígitos não deixa virar número ou horário
+const semLink = (t) => String(t).replace('R$', 'R＄').replace(/(\d)(?=[\d,.:])/g, '$1\u2060');
 // ordem para o centavo que sobra: dono responsável primeiro, depois os PIX na ordem, depois os outros donos
 function rateioDonos(total, pagam, donos, resp) {
   const ordem = [...donos.filter((d) => d === resp).map((d) => ['d', donos.indexOf(d)]), ...pagam.map((x, k) => ['p', k]), ...donos.map((d, k) => ['d', k]).filter(([, k]) => donos[k] !== resp)];
@@ -823,7 +824,7 @@ const HOST_PUB = BASE_PUB.replace(/^https?:\/\//, '');
 const linkParte = (id, i) => `${HOST_PUB}/p/${String(id).slice(0, 6)}-${i}`;
 const linkAcomp = (id) => `${HOST_PUB}/a/${String(id).slice(0, 6)}`;
 function textoGrupo(r, partes) {
-  const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
+  const onde = `${r.quadras_num ? 'Quadra ' + String(r.quadras_num).replace(',', ' e ') : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${semLink(r.inicio)} às ${semLink(r.fim)}`;
   const vs = partes.filter((x) => !x.restante && x.status !== 'transferida');
   const total = L.round2(vs.reduce((t, x) => t + (Number(x.valor) || 0), 0)); const N = vs.reduce((t, x) => t + (Number(x.pessoas) || 1), 0);
   const linhas = [`🎾 ${onde}`, `💰 Total ${semLink(reais(total))} ÷ ${N} pessoa${N === 1 ? '' : 's'} = ${semLink(reais(L.round2(total / (N || 1))))} para cada um`, '', 'Toque no seu link para pagar:'];

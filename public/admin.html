@@ -844,8 +844,8 @@ function partesHtml(r) {
 }
 function msgGrupo(r) {
   const ps = JSON.parse(r.partes);
-  const onde = `${r.quadras_num ? nomeQ(r.quadras_num) : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${r.inicio} às ${r.fim}`;
-  const sl = (v) => brl(v).replace(/(\d)(?=[\d,.])/g, '$1\u2060'); const vs = ps.filter((x) => !x.restante && x.status !== 'transferida');
+  const onde = `${r.quadras_num ? nomeQ(r.quadras_num) : 'Quadra'} · ${r.data.slice(8)}/${r.data.slice(5, 7)} · ${String(r.inicio).replace(/(\d)(?=[\d:])/g, '$1\u2060')} às ${String(r.fim).replace(/(\d)(?=[\d:])/g, '$1\u2060')}`;
+  const sl = (v) => brl(v).replace('R$', 'R＄').replace(/(\d)(?=[\d,.:])/g, '$1\u2060'); const slH = (t) => String(t).replace(/(\d)(?=[\d:])/g, '$1\u2060'); const vs = ps.filter((x) => !x.restante && x.status !== 'transferida');
   const total = Math.round(vs.reduce((t, x) => t + (Number(x.valor) || 0), 0) * 100) / 100; const N = vs.reduce((t, x) => t + (Number(x.pessoas) || 1), 0);
   return [`🎾 ${onde}`, `💰 Total ${sl(total)} ÷ ${N} pessoa${N === 1 ? '' : 's'} = ${sl(Math.round(total / (N || 1) * 100) / 100)} para cada um`, '', 'Toque no seu link para pagar:', ...vs.map((x) => `• ${x.nome}: ${sl(x.valor)}${['pago', 'isento'].includes(x.status) ? ' ✅ pago' : ` 👉 ${location.host}/p/${r.id.slice(0, 6)}-${ps.indexOf(x)}`}`), '', `👀 Quem já pagou: ${location.host}/a/${r.id.slice(0, 6)}`].join('\n');
 }
