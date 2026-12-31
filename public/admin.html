@@ -132,6 +132,12 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
 .modal textarea,#manut textarea{width:100%;min-height:70px;padding:10px;border:2px solid #E5D8BF;border-radius:12px;font:inherit}
 .tag.t-manut{background:#FFF0C2;color:#5C4300}
 .conv{background:#E3F4EC;border:2px solid #9ED3B6;border-radius:14px;padding:10px 12px;margin:8px 0;font-size:14px}.conv button{margin-left:8px}
+.rel-hub{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.rel-hub button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#fff;border:2px solid var(--line,#e8e2d8);border-radius:16px;padding:12px;cursor:pointer;font:inherit;color:inherit}
+.rel-hub button .ic{font-size:26px;line-height:1}.rel-hub button b{font:900 15px var(--display);text-transform:uppercase;margin-top:4px}.rel-hub button small{color:#7a7a7a;font-size:12px;line-height:1.3}
+.rel-hub button[aria-pressed=true]{border-color:#F46A18;background:#FFF4EC;box-shadow:0 0 0 3px rgba(244,106,24,.15)}
+.rel-tab{width:100%;border-collapse:collapse;font-size:13px}.rel-tab th,.rel-tab td{padding:6px 4px;border-bottom:1px solid #eee;text-align:right;white-space:nowrap}.rel-tab th:first-child,.rel-tab td:first-child{text-align:left}.rel-tab tr.top td{background:#FFF4EC;font-weight:700}.rel-tab tr.tot td{font-weight:800;border-top:2px solid #ccc}
+.rel-scroll{overflow-x:auto}
 .rel-top{display:flex;align-items:center;gap:10px}.rel-top b{font:900 18px var(--display);text-transform:uppercase}
 .rel-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px}.rel-cards .card{margin:0}.rel-cards b{display:block;font:900 22px var(--display)}.rel-cards small{display:block;color:var(--muted);font-size:12px}
 .rel-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.rel-g .card{margin:0}
@@ -289,8 +295,8 @@ textarea{min-height:120px;font:13px ui-monospace,Menlo,monospace}
   </section>
 
   <section id="aba-rel" hidden>
-    <div class="card rel-top"><button class="b" type="button" id="rel-ant">‹</button><b id="rel-mes"></b><button class="b" type="button" id="rel-prox">›</button><button class="b" type="button" id="rel-csv" style="margin-left:auto">⬇️ Baixar planilha do mês</button></div>
-    <div id="rel-corpo"><p class="vazio">Carregando…</p></div>
+    <div class="rel-hub" id="rel-hub" role="tablist" aria-label="Tipos de relatório"></div>
+    <div id="rel-area"></div>
   </section>
 
   <section id="aba-fixos" hidden>
@@ -493,9 +499,92 @@ async function abrir() {
 
 // ---------- relatórios ----------
 let relMes = hojeStr().slice(0, 7);
+let relAno = Number(hojeStr().slice(0, 4));
+// ---------- Relatórios: cada tipo é um item desta lista (para criar outro relatório, é só acrescentar aqui) ----------
+const RELATORIOS = [
+  { id: 'mes', ic: '📅', nome: 'Mês', desc: 'Resumo completo do mês', abrir: () => relMesTela() },
+  { id: 'ano', ic: '📈', nome: 'Ano', desc: 'Mês a mês, totais e comparação', abrir: () => relAnoTela('ano') },
+  { id: 'clientes', ic: '👥', nome: 'Clientes', desc: 'Quem mais joga, novos e quem sumiu', abrir: () => relAnoTela('clientes') },
+  { id: 'horarios', ic: '🕐', nome: 'Horários', desc: 'Dias e horas cheios e vazios', abrir: () => relAnoTela('horarios') },
+];
+let relAtual = 'mes';
+function carregarRel() {
+  $('#rel-hub').innerHTML = RELATORIOS.map((x) => `<button type="button" role="tab" data-relt="${x.id}" aria-pressed="${x.id === relAtual}"><span class="ic">${x.ic}</span><b>${x.nome}</b><small>${x.desc}</small></button>`).join('');
+  document.querySelectorAll('[data-relt]').forEach((b) => b.onclick = () => { relAtual = b.dataset.relt; carregarRel(); });
+  (RELATORIOS.find((x) => x.id === relAtual) || RELATORIOS[0]).abrir();
+}
+function relMesTela() {
+  $('#rel-area').innerHTML = `<div class="card rel-top"><button class="b" type="button" id="rel-ant">‹</button><b id="rel-mes"></b><button class="b" type="button" id="rel-prox">›</button><button class="b" type="button" id="rel-csv" style="margin-left:auto">⬇️ Baixar planilha do mês</button></div><div id="rel-corpo"><p class="vazio">Carregando…</p></div>`;
+  $('#rel-ant').onclick = () => { relMes = mudaMes(relMes, -1); carregarRelMes(); };
+  $('#rel-prox').onclick = () => { relMes = mudaMes(relMes, 1); carregarRelMes(); };
+  $('#rel-csv').onclick = baixarCsvMes;
+  carregarRelMes();
+}
+const barrasRel = (pares, suf = '') => { const mx = Math.max(1, ...pares.map((p) => p[1])); return pares.map(([k, v]) => `<div class="barra"><span>${esc(k)}</span><i style="width:${Math.round(v / mx * 100)}%"></i><span>${v}${suf}</span></div>`).join('') || '<p class="vazio">Sem dados.</p>'; };
+let relAnoCache = {};
+async function relAnoTela(qual) {
+  $('#rel-area').innerHTML = `<div class="card rel-top"><button class="b" type="button" id="rela-ant">‹</button><b>${relAno}</b><button class="b" type="button" id="rela-prox">›</button></div><div id="rel-corpo"><p class="vazio">Carregando…</p></div>`;
+  $('#rela-ant').onclick = () => { relAno--; relAnoTela(qual); };
+  $('#rela-prox').onclick = () => { relAno++; relAnoTela(qual); };
+  let r = relAnoCache[relAno];
+  if (!r) { try { r = await api(`/admin/api/relatorio-ano?ano=${relAno}`); relAnoCache[relAno] = r; setTimeout(() => { delete relAnoCache[relAno]; }, 120e3); } catch (e) { $('#rel-corpo').textContent = e.message; return; } }
+  const MC = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const ms = r.meses.filter((x) => !x.antes);
+  if (!ms.length) { $('#rel-corpo').innerHTML = `<div class="card"><p class="vazio" style="margin:0">Sem dados neste ano. Os relatórios começam a contar em ${r.inicioRel.split('-').reverse().join('/')}.</p></div>`; return; }
+  const T = r.totais; const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
+  const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const n1 = (v) => String(v).replace('.', ',');
+  let html = '';
+  if (qual === 'ano') {
+    const melhor = ms.reduce((a, b) => (b.reservas > a.reservas ? b : a)); const pior = ms.reduce((a, b) => (b.reservas < a.reservas ? b : a));
+    html = `<div class="rel-cards">
+      <div class="card"><small>Reservas no ano</small><b>${T.reservas}</b><small>contando pelo nº de cada reserva</small></div>
+      <div class="card"><small>Jogos de quadra</small><b>${T.jogos}</b><small>${n1(T.horas)} h de quadra</small></div>
+      <div class="card"><small>Pessoas que jogaram</small><b>${T.jogadores}</b><small>${T.clientes} nomes diferentes</small></div>
+      <div class="card"><small>Recebido no PIX</small><b>${brl(T.recebido)}</b><small>já sem devoluções</small></div>
+      <div class="card"><small>Eventos</small><b>${T.eventos}</b><small>${brl(T.eventosValor)}</small></div>
+      <div class="card"><small>Ocupação média</small><b>${n1(T.ocupacao)}%</b><small>das quadras no horário aberto</small></div>
+      <div class="card"><small>Desistências no site</small><b>${pct(T.pixNaoPago, T.pixSite)}%</b><small>${T.pixNaoPago} de ${T.pixSite} PIX não pagos</small></div>
+      <div class="card"><small>Por onde reservaram</small><b>${T.site} · ${T.painel}</b><small>site · painel</small></div>
+    </div>
+    ${ms.length > 1 ? `<div class="card"><p style="margin:0">🏆 Melhor mês: <b>${MES_NOME[Number(melhor.mes.slice(5)) - 1]}</b> (${melhor.reservas} reservas) · 📉 Mais fraco: <b>${MES_NOME[Number(pior.mes.slice(5)) - 1]}</b> (${pior.reservas})</p></div>` : ''}
+    <div class="card"><h3 style="margin-top:0">📆 Mês a mês</h3><div class="rel-scroll"><table class="rel-tab"><tr><th>Mês</th><th>Reservas</th><th>Jogos</th><th>Pessoas</th><th>Eventos</th><th>Ocupação</th><th>Recebido</th></tr>
+      ${ms.map((x) => `<tr class="${ms.length > 1 && x === melhor ? 'top' : ''}"><td>${MC[Number(x.mes.slice(5)) - 1]}</td><td>${x.reservas}</td><td>${x.jogos}</td><td>${x.jogadores}</td><td>${x.eventos}</td><td>${n1(x.ocupacao)}%</td><td>${brl(x.recebido)}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${T.reservas}</td><td>${T.jogos}</td><td>${T.jogadores}</td><td>${T.eventos}</td><td>${n1(T.ocupacao)}%</td><td>${brl(T.recebido)}</td></tr></table></div></div>
+    <div class="rel-g">
+      <div class="card"><h3 style="margin-top:0">Reservas por mês</h3>${barrasRel(ms.map((x) => [MC[Number(x.mes.slice(5)) - 1], x.reservas]))}</div>
+      <div class="card"><h3 style="margin-top:0">Esportes</h3>${barrasRel(r.porEsporte)}</div>
+      <div class="card"><h3 style="margin-top:0">Avulso, fixo e PIX da galera</h3>${barrasRel([['Avulsos', ms.reduce((t, x) => t + x.avulsos, 0)], ['Fixos', ms.reduce((t, x) => t + x.fixos, 0)], ['PIX da galera', T.divididas]])}</div>
+      <div class="card"><h3 style="margin-top:0">🎉 Eventos do ano</h3>${r.eventos.length ? `<table class="rank"><tr><th>Dia</th><th>Quem</th><th>Espaço</th><th class="n">Valor</th></tr>${r.eventos.map((e) => `<tr><td>${e.data.slice(8)}/${e.data.slice(5, 7)}</td><td>${esc(e.resp || '')}</td><td>${e.espaco === 'quiosque' ? 'Quiosque' : 'Arena Completa'}</td><td class="n">${brl(e.valor)}</td></tr>`).join('')}</table>` : '<p class="vazio">Nenhum evento.</p>'}</div>
+    </div>`;
+  } else if (qual === 'clientes') {
+    html = `<div class="rel-cards">
+      <div class="card"><small>Clientes diferentes</small><b>${T.clientes}</b><small>nomes que jogaram no ano</small></div>
+      <div class="card"><small>Voltam sempre</small><b>${r.fieis}</b><small>jogaram em 3 meses ou mais</small></div>
+      <div class="card"><small>Sumiram</small><b>${r.sumiram.length}</b><small>jogavam e não aparecem há 2 meses</small></div>
+      <div class="card"><small>Novos no ano</small><b>${r.novosPorMes.reduce((t, x) => t + x, 0)}</b><small>primeira vez na Arena</small></div>
+    </div>
+    <div class="rel-g">
+      <div class="card"><h3 style="margin-top:0">🏆 Quem mais joga</h3>${r.clientes.length ? `<div class="rel-scroll"><table class="rank"><tr><th>#</th><th>Nome</th><th class="n">Jogos</th><th class="n">Horas</th><th class="n">Meses</th><th class="n">Pagou</th></tr>${r.clientes.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.nome)}</td><td class="n">${p.jogos}</td><td class="n">${n1(p.horas)}</td><td class="n">${new Set(p.meses).size}</td><td class="n">${brl(p.pago)}</td></tr>`).join('')}</table></div>` : '<p class="vazio">Sem dados.</p>'}</div>
+      <div class="card"><h3 style="margin-top:0">🔑 Quem mais aluga (responsável)</h3>${r.alugueis.length ? `<table class="rank"><tr><th>#</th><th>Responsável</th><th class="n">Aluguéis</th><th class="n">Valor</th></tr>${r.alugueis.map((a, i) => `<tr><td>${i + 1}</td><td>${esc(a.nome)}</td><td class="n">${a.vezes}</td><td class="n">${brl(a.valor)}</td></tr>`).join('')}</table>` : '<p class="vazio">Sem dados.</p>'}</div>
+      <div class="card"><h3 style="margin-top:0">👋 Sumiram (chamar com promoção)</h3>${r.sumiram.length ? `<table class="rank"><tr><th>Nome</th><th class="n">Jogos</th><th class="n">Último mês</th></tr>${r.sumiram.map((p) => `<tr><td>${esc(p.nome)}</td><td class="n">${p.jogos}</td><td class="n">${MC[p.ultimo - 1]}</td></tr>`).join('')}</table>` : '<p class="vazio">Ninguém sumiu. 🙌</p>'}</div>
+      <div class="card"><h3 style="margin-top:0">🆕 Clientes novos por mês</h3>${barrasRel(ms.map((x) => [MC[Number(x.mes.slice(5)) - 1], x.novos]))}</div>
+    </div>`;
+  } else if (qual === 'horarios') {
+    const vazios = [...r.porHoraOcup].sort((a, b) => a[1] - b[1]).slice(0, 3).map((x) => x[0]);
+    html = `<div class="card"><p style="margin:0">💡 Horários mais vazios do ano: <b>${vazios.join(', ')}</b>. Bons para promoção ou para oferecer como fixo.</p></div>
+    <div class="rel-g">
+      <div class="card"><h3 style="margin-top:0">🕐 Ocupação por horário (%)</h3>${barrasRel(r.porHoraOcup, '%')}</div>
+      <div class="card"><h3 style="margin-top:0">Horários mais procurados (reservas)</h3>${barrasRel(r.porHora)}</div>
+      <div class="card"><h3 style="margin-top:0">Dias da semana</h3>${barrasRel([1, 2, 3, 4, 5, 6, 0].map((d) => [DIAS[d], r.porDia[d]]))}</div>
+      <div class="card"><h3 style="margin-top:0">Uso de cada quadra (horas)</h3>${barrasRel(r.usoQuadra)}</div>
+    </div>`;
+  }
+  $('#rel-corpo').innerHTML = (relAno === Number(r.inicioRel.slice(0, 4)) ? `<p class="vazio" style="margin:0 0 8px">Contando a partir de <b>${r.inicioRel.split('-').reverse().join('/')}</b>.</p>` : '') + html;
+}
 const MES_NOME = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const mudaMes = (m, d) => { let [y, mm] = m.split('-').map(Number); mm += d; if (mm < 1) { mm = 12; y--; } if (mm > 12) { mm = 1; y++; } return `${y}-${String(mm).padStart(2, '0')}`; };
-async function carregarRel() {
+async function carregarRelMes() {
   const [y, m] = relMes.split('-').map(Number); $('#rel-mes').textContent = `${MES_NOME[m - 1]} ${y}`;
   $('#rel-corpo').innerHTML = '<p class="vazio">Carregando…</p>';
   let r; try { r = await api(`/admin/api/relatorio?mes=${relMes}`); } catch (e) { $('#rel-corpo').textContent = e.message; return; }
@@ -538,9 +627,7 @@ async function carregarRel() {
       <div class="card"><h3 style="margin-top:0">🎉 Eventos</h3>${r.eventos.length ? `<table class="rank"><tr><th>Dia</th><th>Quem</th><th>Espaço</th><th class="n">Valor</th></tr>${r.eventos.map((e) => `<tr><td>${e.data.slice(8)}/${e.data.slice(5, 7)}</td><td>${esc(e.resp || '')}</td><td>${e.espaco === 'quiosque' ? 'Quiosque' : 'Arena'}</td><td class="n">${brl(e.valor)}</td></tr>`).join('')}</table>` : '<p class="vazio">Sem eventos no mês.</p>'}${r.manutencoes ? `<p class="vazio">🔧 ${r.manutencoes} manutenç${r.manutencoes > 1 ? 'ões' : 'ão'} no mês.</p>` : ''}</div>
     </div>`;
 }
-$('#rel-ant').onclick = () => { relMes = mudaMes(relMes, -1); carregarRel(); };
-$('#rel-prox').onclick = () => { relMes = mudaMes(relMes, 1); carregarRel(); };
-$('#rel-csv').onclick = async () => {
+async function baixarCsvMes() {
   const r = await api(`/admin/api/relatorio?mes=${relMes}&csv=1`);
   const cols = ['data', 'inicio', 'fim', 'tipo', 'quadras', 'resp', 'status', 'valor', 'pago', 'origem', 'obs'];
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;

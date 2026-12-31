@@ -1196,6 +1196,49 @@ const separaNomes = (n) => String(n || '').split(/\s*,\s*|\s+e\s+/i).map((x) => 
 // os relatórios começam a contar daqui (antes disso foram testes / conta antiga)
 const RELATORIO_DESDE = '2026-12-15';
 const RELATORIO_TESTES_ATE = '2026-12-15T20:45:00.000Z'; // 15/12 17:45 de Brasília
+// relatório do ano: junta os 12 meses (mesmas regras do relatório do mês) + número de reservas (nº) de cada mês
+async function relatorioAno(c, ano) {
+  const meses = [];
+  for (let m = 1; m <= 12; m++) meses.push(await relatorioMes(c, `${ano}-${String(m).padStart(2, '0')}`));
+  await numerar();
+  const nums = await db.all("SELECT data, numero, tipo FROM reservas WHERE numero IS NOT NULL AND data >= $1 AND data <= $2 AND status IN ('confirmada','pendente','conflito')", [[`${ano}-01-01`, c.relatorioDesde || RELATORIO_DESDE].sort()[1], `${ano}-12-31`]);
+  const resMes = Array(12).fill(0).map(() => new Set()); for (const r of nums) resMes[Number(r.data.slice(5, 7)) - 1].add(r.numero);
+  const todos = new Set(nums.map((r) => r.numero));
+  const soma = (k) => L.round2(meses.reduce((t, x) => t + (Number(x[k]) || 0), 0));
+  const somaPares = (k) => { const o = {}; for (const x of meses) for (const [a, b] of x[k] || []) o[a] = (o[a] || 0) + b; return o; };
+  const porDia = [0, 0, 0, 0, 0, 0, 0]; for (const x of meses) (x.porDia || []).forEach((v, i) => { porDia[i] += v; });
+  // ocupação por hora no ano (média ponderada pelos dias de cada mês)
+  const ocH = {}, capT = {}; for (const x of meses) { const cap = (x.diasConta || 0) * c.totalQuadras; for (const [h, p] of x.porHoraOcup || []) { ocH[h] = (ocH[h] || 0) + p * cap; capT[h] = (capT[h] || 0) + cap; } }
+  // clientes: soma do ano, meses em que jogou e o último mês
+  const pes = {}, alu = {};
+  meses.forEach((x, i) => {
+    for (const p of x.ranking || []) { const o = pes[p.nome] || (pes[p.nome] = { nome: p.nome, jogos: 0, horas: 0, pago: 0, meses: [] }); o.jogos += p.jogos; o.horas += p.horas; o.pago += p.pago; o.meses.push(i + 1); }
+    for (const a of x.alugueis || []) { const o = alu[a.nome] || (alu[a.nome] = { nome: a.nome, vezes: 0, horas: 0, valor: 0 }); o.vezes += a.vezes; o.horas += a.horas; o.valor += a.valor; }
+  });
+  const hoje = L.agoraLocal().data; const mesAtual = hoje.slice(0, 4) === String(ano) ? Number(hoje.slice(5, 7)) : 12;
+  const clientes = Object.values(pes).map((p) => ({ ...p, horas: L.round2(p.horas), pago: L.round2(p.pago), ultimo: Math.max(...p.meses) })).sort((a, b) => b.jogos - a.jogos || b.horas - a.horas);
+  const ativos = meses.filter((x) => !x.antesDoInicio);
+  return {
+    ano: Number(ano), inicioRel: c.relatorioDesde || RELATORIO_DESDE,
+    meses: meses.map((x, i) => ({ mes: x.mes, antes: x.antesDoInicio, reservas: resMes[i].size, jogos: x.jogosQuadra + x.fixosPainel, avulsos: x.avulsos, fixos: x.fixoMensal + x.fixosPainel,
+      jogadores: x.jogadores, recebido: x.recebido, eventos: x.eventos.length, eventosValor: x.eventosValor, ocupacao: x.ocupacao, horas: x.horasQuadra,
+      pixSite: x.pixSite, pixNaoPago: x.pixNaoPago, novos: (x.novos || []).length, cancelados: x.cancelados, site: x.pelosite, painel: x.pelopainel, divididas: x.divididas })),
+    totais: { reservas: todos.size, jogos: meses.reduce((t, x) => t + x.jogosQuadra + x.fixosPainel, 0), jogadores: soma('jogadores'), recebido: soma('recebido'),
+      eventos: meses.reduce((t, x) => t + x.eventos.length, 0), eventosValor: soma('eventosValor'), horas: soma('horasQuadra'),
+      ocupacao: soma('horasDisp') ? Math.round(soma('horasQuadra') / soma('horasDisp') * 1000) / 10 : 0,
+      pixSite: soma('pixSite'), pixNaoPago: soma('pixNaoPago'), cancelados: soma('cancelados'), site: soma('pelosite'), painel: soma('pelopainel'), divididas: soma('divididas'),
+      clientes: clientes.length, mesesComDados: ativos.length },
+    porDia, porHora: Object.entries(somaPares('porHora')).sort(), porEsporte: Object.entries(somaPares('porEsporte')).sort((a, b) => b[1] - a[1]),
+    porHoraOcup: Object.keys(ocH).sort().map((h) => [h, capT[h] ? Math.round(ocH[h] / capT[h]) : 0]),
+    usoQuadra: [1, 2].map((q) => [`Quadra ${q}`, L.round2(meses.reduce((t, x) => t + ((x.usoQuadra || []).find((u) => u[0] === `Quadra ${q}`) || [0, 0])[1], 0))]),
+    clientes: clientes.slice(0, 50),
+    sumiram: clientes.filter((p) => p.jogos >= 2 && p.ultimo <= mesAtual - 2).slice(0, 40),
+    fieis: clientes.filter((p) => new Set(p.meses).size >= 3).length,
+    alugueis: Object.values(alu).map((a) => ({ ...a, horas: L.round2(a.horas), valor: L.round2(a.valor) })).sort((a, b) => b.vezes - a.vezes).slice(0, 30),
+    novosPorMes: meses.map((x) => (x.novos || []).length),
+    eventos: meses.flatMap((x) => x.eventos),
+  };
+}
 async function relatorioMes(c, mes, csv, soTotais) {
   const inicioRel = c.relatorioDesde || RELATORIO_DESDE;
   const de0 = `${mes}-01`, ate = `${mes}-31`;
@@ -1277,6 +1320,7 @@ async function relatorioMes(c, mes, csv, soTotais) {
     grupos: Object.values(grupos).sort((a, b) => b.vezes - a.vezes),
     alugueis: Object.values(alugueis).sort((a, b) => b.vezes - a.vezes || b.horas - a.horas).slice(0, 30).map((a) => ({ ...a, horas: L.round2(a.horas), valor: L.round2(a.valor) })),
     porDia, porHora: Object.entries(porHora).sort(), porEsporte: Object.entries(porEsporte).sort((a, b) => b[1] - a[1]),
+    horasDisp: L.round2(horasDisp), diasConta: dias,
   };
   if (soTotais) return out;
   // ---- extras: comparação, ticket médio, clientes novos, antecedência, PIX dividido, quadras, horários vazios, conversão ----
@@ -1805,6 +1849,10 @@ async function rotear(req, res) {
       return send(res, 200, { reservas: lista, fixos: await fixosNoPeriodo(c, de, ate, rs), modoTeste: mp.modoTeste() });
     }
     // relatório "Recebido no PIX": o que foi pago de verdade (Mercado Pago) nos últimos N dias, pela data do pagamento
+    if (M === 'GET' && p === '/admin/api/relatorio-ano') {
+      const ano = /^\d{4}$/.test(q.ano || '') ? q.ano : L.agoraLocal().data.slice(0, 4);
+      return send(res, 200, await relatorioAno(c, ano));
+    }
     if (M === 'GET' && p === '/admin/api/relatorio') {
       const mes = /^\d{4}-\d{2}$/.test(q.mes || '') ? q.mes : L.agoraLocal().data.slice(0, 7);
       return send(res, 200, await relatorioMes(c, mes, q.csv === '1'));
