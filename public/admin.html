@@ -875,7 +875,7 @@ function itemReserva(r) {
   if (!['cancelada'].includes(r.status)) acoes.push(`<button class="b dan" data-acao="cancelar" data-id="${r.id}">${r.manut ? 'Tirar manutenção' : devolve ? 'Cancelar sem devolver' : 'Cancelar'}</button>`);
   return `<div class="item ${inativo ? 'riscado' : ''}" id="res-${r.id}">
     <div class="hora">${hora}</div>
-    <div class="info"><span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada' ? 'pré-reserva · falta confirmar' : r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
+    <div class="info">${r.numero ? `<span class="tag" style="background:#1d2a3a;color:#fff">nº ${r.numero}</span>` : ''}<span class="tag t-${r.tipo}">${tipo}</span><span class="tag s-${r.status}">${r.tipo === 'bloqueio' && r.cobranca === 'pre' && r.status === 'confirmada' ? 'pré-reserva · falta confirmar' : r.status === 'pendente' ? (r.origem === 'site' || r.mp_payment_id ? 'aguardando PIX' : 'a receber · PIX 24h antes') : r.status}</span>
       <div><b>${esc(r.resp) || '—'}</b> ${r.telefone ? `· <a href="tel:${esc(r.telefone)}">${esc(r.telefone)}</a>` : ''}</div>
       <small>${brl(r.valor)}${pago} · ${r.origem === 'site' ? 'pelo site' : r.por ? `pelo painel · <b class="por">por ${esc(r.por)}</b>` : 'pelo painel'}${r.obs ? ` · ${esc(r.obs)}` : ''}</small>${partesHtml(r)}${historicoHtml(r)}</div>
     <div class="acoes">${acoes.join('')}</div></div>`;

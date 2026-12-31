@@ -24,9 +24,10 @@ const HOST_PAINEL = (process.env.BASE_URL || 'https://reservas.arenakanoa.com.br
 const linkPainel = (r) => (r && r.id && r.data ? `${HOST_PAINEL}${(process.env.ADMIN_PATH || '/kanoa-adm-9x4q7').replace(/\/$/, '')}?dia=${r.data}&r=${r.id}` : '');
 function texto(r, motivo) {
   const quadra = r.tipo === 'quadra';
-  const cab = motivo === 'conflito' ? '⚠️ *PIX pago fora do prazo e o horário já estava ocupado!* Devolver ou remarcar.'
-    : motivo === 'aguardando' ? (quadra ? '🎾 *Nova reserva de quadra* (aguardando PIX)' : '🎉 *Nova reserva de evento* (aguardando PIX)')
-    : (quadra ? '🎾 *Nova reserva de quadra!*' : '🎉 *Nova reserva de evento!*');
+  const nn = r.numero ? ` nº ${r.numero}` : '';
+  const cab = motivo === 'conflito' ? `⚠️ *PIX pago fora do prazo e o horário já estava ocupado!*${nn ? ` (reserva${nn})` : ''} Devolver ou remarcar.`
+    : motivo === 'aguardando' ? (quadra ? `🎾 *Nova reserva de quadra${nn}* (aguardando PIX)` : `🎉 *Nova reserva de evento${nn}* (aguardando PIX)`)
+    : (quadra ? `🎾 *Nova reserva de quadra${nn}!*` : `🎉 *Nova reserva de evento${nn}!*`);
   const linhas = [cab];
   if (quadra) {
     const qs = r.quadras_num ? `Quadra ${String(r.quadras_num).replace(',', ' e ')}` : `${r.quadras} quadra(s)`;
@@ -58,7 +59,13 @@ function textoPainel(r, motivo, quem) {
     return l.join('\n');
   }
   const base = texto(r, motivo === 'pago' || motivo === 'marcou' ? 'pago' : 'aguardando').split('\n');
-  base[0] = motivo === 'marcou' ? `✅ *Marcado como pago pelo painel*${por}` : `${base[0].replace(/\*$/, '').replace(/\*([^*]*)\*/, '*$1*')} · pelo painel${por}`;
+  const nn = r.numero ? ` nº ${r.numero}` : '';
+  if (r.editado) {
+    // reserva que já existia e foi mudada (não é reserva nova)
+    const quando = r.editado.criado ? ` (feita em ${new Date(r.editado.criado).toLocaleDateString('pt-BR', { timeZone: 'America/Campo_Grande', day: '2-digit', month: '2-digit' })})` : '';
+    const oque = r.editado.de === 'pix_unico' ? 'agora com PIX da galera' : r.editado.de === 'pre' ? 'pré-reserva confirmada' : 'bloqueio virou reserva com PIX';
+    base[0] = `✏️ *Edição da reserva${nn}*${quando} · ${oque}${por}`;
+  } else base[0] = motivo === 'marcou' ? `✅ *Reserva${nn} marcada como paga pelo painel*${por}` : `${base[0].replace(/\*$/, '').replace(/\*([^*]*)\*/, '*$1*')} · pelo painel${por}`;
   if (motivo !== 'pago' && motivo !== 'marcou' && r.cobranca === 'receber') base.push('💳 PIX sai sozinho 24h antes');
   if (linkPainel(r)) base.push(`🛠️ Abrir no painel: ${linkPainel(r)}`);
   if (r.partes) { let n = 0; try { n = (typeof r.partes === 'string' ? JSON.parse(r.partes) : r.partes).filter((x) => x.status !== 'isento').length; } catch {} if (n > 1) base.push(`💸 PIX dividido em ${n}`); }

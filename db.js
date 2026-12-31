@@ -78,6 +78,7 @@ async function open() {
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS grupo TEXT');
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS esporte TEXT');
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS segundo_de TEXT');
+    await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS numero INTEGER');
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS por TEXT');
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS historico TEXT');
     await db.run('ALTER TABLE reservas ADD COLUMN IF NOT EXISTS cobranca TEXT');
@@ -105,6 +106,7 @@ async function open() {
   try { s.exec('ALTER TABLE reservas ADD COLUMN grupo TEXT'); } catch {}
   try { s.exec('ALTER TABLE reservas ADD COLUMN esporte TEXT'); } catch {}
   try { s.exec('ALTER TABLE reservas ADD COLUMN segundo_de TEXT'); } catch {}
+  try { s.exec('ALTER TABLE reservas ADD COLUMN numero INTEGER'); } catch {}
   try { s.exec('ALTER TABLE reservas ADD COLUMN por TEXT'); } catch {}
   try { s.exec('ALTER TABLE reservas ADD COLUMN historico TEXT'); } catch {}
   try { s.exec('ALTER TABLE reservas ADD COLUMN cobranca TEXT'); } catch {}

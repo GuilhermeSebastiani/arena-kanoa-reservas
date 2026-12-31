@@ -200,7 +200,7 @@ async function aplicarPagamento(r, pg) {
     if (atual.grupo) await db.run('UPDATE reservas SET status = $1, pago_em = $2 WHERE grupo = $3 AND id <> $4', [status, pg.pagoEm || agora, atual.grupo, atual.id]);
     const final = await db.get('SELECT * FROM reservas WHERE id = $1', [atual.id]);
     if (final && final.tipo === 'fixo') avisos.avisarFixo(final, await db.all('SELECT * FROM reservas WHERE grupo = $1 ORDER BY data, inicio', [final.grupo]), status === 'conflito' ? 'conflito' : 'pago');
-    else if (final && (final.origem === 'site' || final.cobranca)) avisos.avisarReserva(await resumoGrupo(final), status === 'conflito' ? 'conflito' : 'pago');
+    else if (final && (final.origem === 'site' || final.cobranca)) avisos.avisarReserva(await comNumero(await resumoGrupo(final)), status === 'conflito' ? 'conflito' : 'pago');
     if (final && status === 'confirmada') {
       const doGrupo = final.grupo ? await db.all('SELECT * FROM reservas WHERE grupo = $1', [final.grupo]) : [final];
       for (const x of doGrupo) await avisarFixosDoEvento(x).catch((e) => console.error('[aviso fixo]', e.message));
@@ -423,6 +423,43 @@ async function criarPromoSite(c, pr, body, ip) {
   });
 }
 // junta as datas de um pacote para o aviso: valor total e "24 e 25/12"
+// ---------- número interno da reserva (nº 1, 2, 3…) ----------
+// entra quando a reserva é de verdade: feita pelo painel, paga, ou com alguma parte do PIX da galera paga.
+// tentativa do site que expirou sem pagar não ganha número. Reserva do mesmo pacote (grupo) divide o número.
+let numerando = Promise.resolve();
+function numerar() {
+  numerando = numerando.then(async () => {
+    const rows = await db.all(`SELECT id, grupo, origem, status, tipo, cobranca, pago_em, partes, criado FROM reservas
+      WHERE numero IS NULL AND status IN ('confirmada','pendente') AND (tipo IN ('quadra','evento','fixo') OR (tipo = 'bloqueio' AND cobranca = 'pre'))
+      ORDER BY criado, id`);
+    if (!rows.length) return;
+    const mx = await db.get('SELECT MAX(numero) AS n FROM reservas');
+    let n = Number(mx && mx.n) || 0;
+    const porGrupo = {};
+    for (const r of rows) {
+      const real = r.origem !== 'site' || r.status === 'confirmada' || r.pago_em || (lerPartes(r) || []).some((x) => x.status === 'pago');
+      if (!real) continue;
+      let num = null;
+      if (r.grupo) {
+        if (porGrupo[r.grupo]) num = porGrupo[r.grupo];
+        else { const g = await db.get('SELECT numero FROM reservas WHERE grupo = $1 AND numero IS NOT NULL LIMIT 1', [r.grupo]); if (g) num = g.numero; }
+      }
+      if (!num) num = ++n;
+      if (r.grupo) porGrupo[r.grupo] = num;
+      await db.run('UPDATE reservas SET numero = $1 WHERE id = $2 AND numero IS NULL', [num, r.id]);
+    }
+  }).catch((e) => console.error('[numerar]', e.message));
+  return numerando;
+}
+async function comNumero(r) {
+  if (!r || !r.id) return r;
+  await numerar();
+  const x = await db.get('SELECT numero FROM reservas WHERE id = $1', [r.id]);
+  return { ...r, numero: (x && x.numero) || r.numero || null };
+}
+setTimeout(() => numerar(), 3000);
+setInterval(() => numerar(), 120e3).unref();
+
 async function resumoGrupo(r) {
   if (!r || !r.grupo) return r;
   const rows = await db.all('SELECT data, valor FROM reservas WHERE grupo = $1 ORDER BY data', [r.grupo]);
@@ -892,7 +929,7 @@ async function aplicarParte(id, i, pagoEm, quem, isento = false) {
       if (r.grupo && !L.ativa(r, agoraISO())) { const c = await cfg(); for (const x of await db.all('SELECT * FROM reservas WHERE grupo = $1 AND id <> $2', [r.grupo, id])) { const outras = (await reservasEntre(x.data, x.data)).filter((o) => o.id !== x.id && o.grupo !== r.grupo); const oc = L.ocupacaoDoDia(c, x.data, outras, agoraISO()); if (oc.quadrasBloqueadas || !L.escolherQuadras(c, oc, L.toMin(x.inicio), L.toMin(x.fim), x.quadras)) livre = false; } }
       await db.run('UPDATE reservas SET partes = $1, status = $2, pago_em = $3 WHERE id = $4', [JSON.stringify(partes), livre ? 'confirmada' : 'conflito', agoraISO(), id]);
       if (r.grupo) await db.run('UPDATE reservas SET status = $1, pago_em = $2 WHERE grupo = $3 AND id <> $4', [livre ? 'confirmada' : 'conflito', agoraISO(), r.grupo, id]);
-      avisos.avisarReserva(await db.get('SELECT * FROM reservas WHERE id = $1', [id]), livre ? 'pago' : 'conflito');
+      avisos.avisarReserva(await comNumero(await db.get('SELECT * FROM reservas WHERE id = $1', [id])), livre ? 'pago' : 'conflito');
     } else if (todos) { await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE id = $2 AND status = 'pendente'", [agoraISO(), id]); if (r.grupo) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = $1 WHERE grupo = $2 AND status = 'pendente'", [agoraISO(), r.grupo]); }
     await registrar(id, quem || { nome: 'Mercado Pago' }, `${partes[i].nome} ${isento ? `marcado como pago pelo painel (dono, sem PIX): ${reais(partes[i].valor)}` : `pagou ${reais(partes[i].valor)}`}${todos ? ' (todos pagaram)' : ''}${extra}`);
     const faltam = partes.filter((x) => !quitada(x) && x.status !== 'transferida');
@@ -1033,11 +1070,14 @@ async function criarReservaAdmin(b, eu) {
       const eraPre = bl.cobranca === 'pre';
       await registrar(bl.id, eu, eraPre ? 'confirmou a pré-reserva' : 'transformou o bloqueio em reserva com PIX');
       r.obs = [r.obs, eraPre ? 'era uma pré-reserva' : 'era um bloqueio'].filter(Boolean).join(' | '); if (!eraPre) r.deBloqueio = true;
+      r.numero = bl.numero || null; r.editado = { de: eraPre ? 'pre' : 'bloqueio', criado: bl.criado };
     } else if (bl && bl.tipo === 'quadra' && tipo === 'quadra' && bl.status === 'pendente' && !(lerPartes(bl) || []).some((x) => x.status === 'pago')) {
       // reserva de quadra com PIX ainda não pago que vira "PIX da galera" (dividido) depois do jogo
       await db.run("UPDATE reservas SET status = 'cancelada' WHERE id = $1", [bl.id]);
       await registrar(bl.id, eu, 'trocou o PIX único pelo PIX da galera (nova reserva no lugar)');
       r.obs = [r.obs, 'era uma reserva com PIX único'].filter(Boolean).join(' | '); r.deBloqueio = true;
+      if (!bl.numero) { await numerar(); const nb = await db.get('SELECT numero FROM reservas WHERE id = $1', [bl.id]); bl.numero = nb && nb.numero; }
+      r.numero = bl.numero || null; r.editado = { de: 'pix_unico', criado: bl.criado };
     }
   }
   // fixo do painel (sem cobrança) que vira PIX da galera num dia: o fixo sai desse dia e entra a reserva com PIX no lugar
@@ -1103,9 +1143,9 @@ async function criarReservaAdmin(b, eu) {
     if ((regra.bloqueio || regra.aviso) && !b.confirmaEsporte) throw Object.assign(new Error(regra.msg), { status: 409, codigo: 'esporte_aviso' });
   }
   await db.run(
-    `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por, cobranca, esporte)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17,$18,$19)`,
-    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, pagamento === 'pago' ? r.valor : 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu), r.cobranca, r.esporte || null],
+    `INSERT INTO reservas (id, tipo, data, inicio, fim, quadras, espaco, resp, telefone, valor, valor_pix, status, origem, expira_em, obs, criado, quadras_num, por, cobranca, esporte, numero)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin',$13,$14,$15,$16,$17,$18,$19,$20)`,
+    [r.id, r.tipo, r.data, r.inicio, r.fim, r.quadras, r.espaco, r.resp, r.telefone, r.valor, pagamento === 'pago' ? r.valor : 0, r.status, expira, r.obs, agoraISO(), r.quadras_num, quemE(eu), r.cobranca, r.esporte || null, r.numero || null], // edição: continua com o mesmo número
   );
   if (r.partes) {
     await db.run('UPDATE reservas SET partes = $1 WHERE id = $2', [JSON.stringify(r.partes), r.id]);
@@ -1781,7 +1821,7 @@ async function rotear(req, res) {
     if (M === 'POST' && p === '/admin/api/reservas') {
       const nova = await criarReservaAdmin(await lerJSON(req), eu);
       if (nova && nova.tipo === 'evento' && nova.status === 'confirmada') avisarFixosDoEvento(nova).catch(() => {});
-      if (nova && !nova.manut) avisos.enviar(avisos.textoPainel(nova, nova.status === 'confirmada' && nova.tipo !== 'bloqueio' && nova.cobranca !== 'sem' ? 'pago' : 'aguardando', quemE(eu))).catch(() => {});
+      if (nova && !nova.manut) comNumero(nova).then((nv) => avisos.enviar(avisos.textoPainel({ ...nv, editado: nova.editado }, nova.status === 'confirmada' && nova.tipo !== 'bloqueio' && nova.cobranca !== 'sem' ? 'pago' : 'aguardando', quemE(eu)))).catch(() => {});
       return send(res, 201, nova);
     }
     m = /^\/admin\/api\/reservas\/([\w-]{36})$/.exec(p);
@@ -1865,7 +1905,7 @@ async function rotear(req, res) {
         if (r.grupo) await db.run("UPDATE reservas SET status = 'confirmada', pago_em = COALESCE(pago_em, $1) WHERE grupo = $2", [agoraISO(), r.grupo]);
         if (r.status !== 'confirmada') avisarFixosDoEvento({ ...r, status: 'confirmada' }).catch(() => {});
         await registrar(r.id, eu, 'marcou como pago');
-        if (r.status !== 'confirmada' && r.tipo !== 'bloqueio') avisos.enviar(avisos.textoPainel({ ...r, status: 'confirmada' }, 'marcou', quemE(eu))).catch(() => {});
+        if (r.status !== 'confirmada' && r.tipo !== 'bloqueio') comNumero({ ...r, status: 'confirmada' }).then((nv) => avisos.enviar(avisos.textoPainel(nv, 'marcou', quemE(eu)))).catch(() => {});
       }
       else if (b.acao === 'simular_pago' && mp.modoTeste()) await aplicarPagamento(r, { status: 'approved', pagoEm: agoraISO() });
       else if (b.acao === 'obs') { await db.run('UPDATE reservas SET obs = $1 WHERE id = $2', [String(b.obs || '').slice(0, 400), r.id]); await registrar(r.id, eu, 'editou a observação'); }
